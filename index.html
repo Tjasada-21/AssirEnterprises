@@ -1775,6 +1775,11 @@
     }
 
     function cleanAdjoiningName(rawSegment) {
+      // The automatic fallback label must survive Clean unchanged; otherwise the
+      // leading "ADJOINING" is stripped and the side reads just "LOT".
+      if (String(rawSegment || "").trim().toUpperCase() === UNSTATED_ADJOINING_LABEL) {
+        return UNSTATED_ADJOINING_LABEL;
+      }
       const planRefPattern = /\b(?:LRA\s+)?(?:PCS|PSD|PSU|PSA|PLS|CAD|LRC)\s*[-\u2013\u2014]?\s*[A-Z0-9]+(?:[-/][A-Z0-9]+)*/gi;
       const text = String(rawSegment || "")
         .replace(/\(\s*(road(?:\s+lot(?:\s+[A-Z0-9-]+)?)?)\s*\)/gi, " $1 ")
@@ -2566,6 +2571,10 @@
       return map[d] || null;
     }
 
+    // Sides whose adjoining owner or feature the title never states still get a
+    // label in the drawing, so every boundary line is annotated.
+    const UNSTATED_ADJOINING_LABEL = "ADJOINING LOT";
+
     function mapAdjoiningLotsToLegs(rawText, legs, edgeNormals) {
       const mapped = legs.map((l) => cleanAdjoiningName(l.inlineAdjoining || ""));
       const nLegs = legs.length;
@@ -2640,6 +2649,27 @@
       return mapped;
     }
 
+    // A side whose adjoining owner or feature the title never states borrows the
+    // label of the closest stated side, so no cell or boundary line is ever blank.
+    // A tie goes to the side ahead; with nothing stated the generic label is used.
+    function fillAdjoiningFromNearest(legAdjoining) {
+      const stated = legAdjoining.map((name) =>
+        !name || name === UNSTATED_ADJOINING_LABEL ? "" : name
+      );
+      const n = stated.length;
+      return stated.map((name, i) => {
+        if (name) return name;
+        let ahead = 0;
+        while (ahead < n && !stated[(i + ahead) % n]) ahead += 1;
+        // Looking ahead stops at the first stated side; a stated side behind this
+        // one wins only if it is closer.
+        for (let back = 1; back < ahead; back += 1) {
+          const candidate = stated[(i - back + n) % n];
+          if (candidate) return candidate;
+        }
+        return ahead < n ? stated[(i + ahead) % n] : UNSTATED_ADJOINING_LABEL;
+      });
+    }
     function computeSignedArea(pts) {
       let area2 = 0;
       for (let i = 0; i < pts.length; i++) {
@@ -2838,6 +2868,8 @@
       const tbody = document.getElementById("legMappingBody");
       tbody.innerHTML = "";
       const suspectLegs = new Set(suspectLegIndices);
+      // Filled once for the whole table: no side is ever shown blank.
+      const displayAdjoining = fillAdjoiningFromNearest(legAdjoining);
 
       legs.forEach((leg, i) => {
         const nextPt = i + 2 === legs.length + 1 ? 1 : i + 2;
@@ -2942,7 +2974,7 @@
         adjoiningCell.className = "adjoining-cell";
         const input = document.createElement("input");
         input.type = "text";
-        input.value = legAdjoining[i] || "";
+        input.value = displayAdjoining[i] || "";
         input.dataset.legIndex = String(i);
         input.setAttribute("aria-label", `Adjoining lot or feature for line ${i + 1}`);
         input.addEventListener("input", (e) => {
@@ -3298,7 +3330,9 @@
         validationWarnings: warnings.slice()
       };
 
-      const mappedCount = legAdjoining.filter(Boolean).length;
+      const statedCount = legAdjoining.filter(
+        (name) => name && name !== UNSTATED_ADJOINING_LABEL
+      ).length;
       document.getElementById("extractedMeta").textContent = [
         `Title / TCT: ${autoMeta.titleNo || "(not stated)"}`,
         `Location: ${autoMeta.location || "(not stated)"}`,
@@ -3306,7 +3340,7 @@
         `Plan Ref: ${planRef || "(none)"}`,
         `Area: ${areaLabel || "(none)"}`,
         `Computed Area: ${sourceArea.toFixed(2)} sq. m.`,
-        `Mapped Adjoining Legs: ${mappedCount} of ${legs.length}`
+        `Adjoining labels: ${statedCount} stated, ${legs.length} sides`
       ].join(" | ");
 
       renderLegMappingTable(legs, legAdjoining, suspectLegIndices);
@@ -3321,42 +3355,27 @@
       buildScrAndPreview();
     }
 
-    function buildGroupedAdjoiningRuns(legAdjoining, nLegs) {
-      const normalized = legAdjoining.map((s) => cleanAdjoiningName(s));
-      const visited = new Array(nLegs).fill(false);
+    function buildGroupedAdjoiningRuns(legAdjoining) {
+      // The fallback label is already clean and must keep its wording, so the
+      // cleaner does not strip "ADJOINING" down to "LOT".
+      const normalized = legAdjoining.map((s) =>
+        !s || s === UNSTATED_ADJOINING_LABEL ? "" : cleanAdjoiningName(s)
+      );
+      const labels = fillAdjoiningFromNearest(normalized);
       const runs = [];
-
-      for (let i = 0; i < nLegs; i++) {
-        if (visited[i] || !normalized[i]) continue;
-        const label = normalized[i];
-        const indices = [i];
-        visited[i] = true;
-
-        let next = (i + 1) % nLegs;
-        while (!visited[next] && normalized[next] === label) {
-          visited[next] = true;
-          indices.push(next);
-          next = (next + 1) % nLegs;
-        }
-        runs.push({ label, indices });
-      }
-
-      if (runs.length > 1) {
-        const first = runs[0];
+      for (let i = 0; i < labels.length; i++) {
         const last = runs[runs.length - 1];
-        if (
-          first.label === last.label &&
-          first.indices[0] === 0 &&
-          last.indices[last.indices.length - 1] === nLegs - 1
-        ) {
-          first.indices = [...last.indices, ...first.indices];
-          runs.pop();
-        }
+        // Sides that adjoin the same lot or feature carry a single plotted label.
+        if (last && last.label === labels[i]) last.indices.push(i);
+        else runs.push({ label: labels[i], indices: [i] });
       }
-
+      // The boundary closes, so a label split across the last and first side is
+      // still one run and is plotted once.
+      if (runs.length > 1 && runs[0].label === runs[runs.length - 1].label) {
+        runs[0].indices = [...runs.pop().indices, ...runs[0].indices];
+      }
       return runs;
     }
-
     function buildScrAndPreview() {
       const { legs, vertices, edgeNormals, legAdjoining } = currentState;
       if (!legs.length) return;
@@ -3386,7 +3405,7 @@
       const areaLabel = document.getElementById("areaInput").value.trim();
 
       const polygonPts = vertices.slice(0, legs.length);
-      const runs = buildGroupedAdjoiningRuns(legAdjoining, legs.length);
+      const runs = buildGroupedAdjoiningRuns(legAdjoining);
 
       const orientation = (a, b, c) =>
         (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
