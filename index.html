@@ -1703,6 +1703,103 @@
       return Number.isFinite(n) && n > 0 ? n : fallback;
     }
 
+    // Words that belong in a land-title adjoining description. OCR slips such as
+    // LET for LOT, L0T, 1OT, P5D or B1OCK are snapped back onto these spellings
+    // by both the parser and the Clean button.
+    const ADJOINING_VOCAB = [
+      "LOT", "LOTS", "BLOCK", "BLK", "PARCEL", "PARCELS", "HOMESITE", "SUBLOT",
+      "ROAD", "STREET", "AVENUE", "DRIVE", "LANE", "ALLEY", "BOULEVARD",
+      "HIGHWAY", "CORNER", "INTERSECTION", "BOUNDARY", "BOUNDARIES",
+      "BOUNDED", "ADJOINING", "ADJACENT", "PROPERTY", "ESTATE", "SUBDIVISION",
+      "VILLAGE", "BARANGAY", "DISTRICT", "MUNICIPAL", "MUNICIPALITY",
+      "PROVINCIAL", "NATIONAL", "GOVERNMENT", "RESIDENTIAL", "COMMERCIAL",
+      "INDUSTRIAL", "AGRICULTURAL", "TENEMENT", "FARM", "CEMETERY", "CHURCH",
+      "SCHOOL", "MONUMENT", "BLLM", "TCT", "CONCRETE", "CEMENT", "NAIL",
+      "POINT", "LINE", "CREEK", "RIVER", "CANAL", "DRAIN", "DRAINAGE",
+      "EASEMENT", "RIGHT", "RIGHTS", "WAY", "OF", "THE", "AND", "ALONG",
+      "NORTH", "SOUTH", "EAST", "WEST", "NORTHEAST", "NORTHWEST",
+      "SOUTHEAST", "SOUTHWEST"
+    ];
+
+    // Fold the character pairs a scanner routinely swaps so "L0T", "1OT" and
+    // "LOT" compare as the same word.
+    function adjoiningOcrSkeleton(word) {
+      return String(word || "").toUpperCase()
+        .replace(/RN/g, "M")
+        .replace(/[OQ0]/g, "0")
+        .replace(/[IL1|]/g, "1")
+        .replace(/[S5]/g, "5")
+        .replace(/[B8]/g, "8")
+        .replace(/[G6]/g, "6")
+        .replace(/[Z2]/g, "2");
+    }
+
+    function adjoiningWordDistance(a, b) {
+      const s = String(a || "");
+      const t = String(b || "");
+      if (s === t) return 0;
+      if (!s.length) return t.length;
+      if (!t.length) return s.length;
+      let prev = new Array(t.length + 1);
+      let curr = new Array(t.length + 1);
+      for (let j = 0; j <= t.length; j += 1) prev[j] = j;
+      for (let i = 1; i <= s.length; i += 1) {
+        curr[0] = i;
+        for (let j = 1; j <= t.length; j += 1) {
+          const cost = s[i - 1] === t[j - 1] ? 0 : 1;
+          curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+        }
+        const swap = prev;
+        prev = curr;
+        curr = swap;
+      }
+      return prev[t.length];
+    }
+
+    function correctAdjoiningToken(token) {
+      const upper = String(token || "").toUpperCase();
+      if (ADJOINING_VOCAB.includes(upper)) return upper;
+      const letters = (upper.match(/[A-Z]/g) || []).length;
+      const digits = (upper.match(/[0-9]/g) || []).length;
+      if (upper.length < 3) return upper;
+      // Bare numbers are lot or plan numbers, never words to rewrite.
+      if (letters === 0) return upper;
+      const skeleton = adjoiningOcrSkeleton(upper);
+      // Letter/digit confusions (L0T, 1OT, B1OCK) hit an exact skeleton.
+      const exact = ADJOINING_VOCAB.find((word) => adjoiningOcrSkeleton(word) === skeleton);
+      if (exact) return exact;
+      // Mixed letter-and-digit tokens are codes such as PSD-12345; leave them.
+      if (digits > 0) return upper;
+      let best = "";
+      let bestDistance = Infinity;
+      let ties = 0;
+      for (const word of ADJOINING_VOCAB) {
+        if (word.length < 3) continue;
+        if (Math.abs(word.length - upper.length) > 2) continue;
+        const distance = adjoiningWordDistance(skeleton, adjoiningOcrSkeleton(word));
+        if (distance < bestDistance) {
+          bestDistance = distance;
+          best = word;
+          ties = 1;
+        } else if (distance === bestDistance) {
+          ties += 1;
+        }
+      }
+      const limit = upper.length <= 4 ? 1 : 2;
+      if (!best || ties > 1 || bestDistance > limit) return upper;
+      // "RIVERA" is a name, not a mistyped "RIVER": a trailing vowel added to a
+      // known word is left alone so adjoining owner names survive the cleanup.
+      if (upper.startsWith(best) && /^[AEIOU]+$/.test(upper.slice(best.length))) return upper;
+      return best;
+    }
+
+    function correctAdjoiningWords(text) {
+      return String(text || "")
+        .replace(/[A-Za-z0-9]+/g, (token) => correctAdjoiningToken(token))
+        .replace(/\s+/g, " ")
+        .trim();
+    }
+
     function cleanAdjoiningName(rawSegment) {
       const planRefPattern = /\b(?:LRA\s+)?(?:PCS|PSD|PSU|PSA|PLS|CAD|LRC)\s*[-\u2013\u2014]?\s*[A-Z0-9]+(?:[-/][A-Z0-9]+)*/gi;
       const roadPattern = /\bROAD(?:\s+LOT\s+[A-Z0-9-]+)?(?:\s+BLOCK\s+[A-Z0-9-]+)?\b/gi;
@@ -1730,40 +1827,12 @@
         .trim();
       const orderedPlanRefs = planRefs.map((ref) => ref.replace(/\s*[-\u2013\u2014]\s*/g, "-"));
 
-      const combined = [lotName, ...roadNames, ...orderedPlanRefs].filter(Boolean).join(" ");
+      const combined = [
+        correctAdjoiningWords(lotName),
+        ...roadNames.map((name) => correctAdjoiningWords(name)),
+        ...orderedPlanRefs
+      ].filter(Boolean).join(" ");
       return combined.length > 54 ? combined.slice(0, 51).trimEnd() + "..." : combined;
-    }
-
-    function wrapAdjoiningLines(labelText, maxCharsPerLine = 26) {
-      const maxChars = Math.max(4, Math.floor(maxCharsPerLine));
-      const words = String(labelText || "").trim().split(/\s+/).filter(Boolean);
-      if (!words.length) return ["ADJOINING_LOT"];
-
-      const lines = [];
-      let current = "";
-      let truncated = false;
-      for (const rawWord of words) {
-        const word = rawWord.length > maxChars
-          ? rawWord.slice(0, maxChars - 3) + "..."
-          : rawWord;
-        if (word !== rawWord) truncated = true;
-        const next = current ? `${current} ${word}` : word;
-        if (next.length <= maxChars || !current) {
-          current = next.slice(0, maxChars);
-        } else if (lines.length === 0) {
-          lines.push(current);
-          current = word;
-        } else {
-          truncated = true;
-          break;
-        }
-      }
-      if (current) lines.push(current);
-      if (truncated && lines.length > 1 && !lines[1].endsWith("...")) {
-        const tail = lines[1].slice(0, maxChars - 3).trimEnd();
-        lines[1] = (tail || lines[1].slice(0, maxChars - 3)) + "...";
-      }
-      return lines.slice(0, 2);
     }
 
     const COMPASS_DIRECTION_PATTERN =
@@ -2903,7 +2972,7 @@
         cleanButton.className = "secondary clean-adjoining-button";
         cleanButton.textContent = "Clean";
         cleanButton.setAttribute("aria-label", `Clean adjoining label for line ${i + 1}`);
-        cleanButton.title = "Remove trailing direction and line details from this label";
+        cleanButton.title = "Fix OCR misspellings (e.g. LET to LOT) and remove trailing direction and line details from this label";
         cleanButton.addEventListener("click", () => {
           const cleaned = cleanAdjoiningName(input.value);
           input.value = cleaned;
@@ -3488,53 +3557,39 @@
 
           const angle = readableParallelAngleDeg(bestB.x - bestA.x, bestB.y - bestA.y);
           const adjText = cleanCadText(run.label, "ADJOINING_LOT");
-          const maxCharsPerLine = Math.min(
-            24,
-            Math.max(4, Math.floor((bestEdge.len * 0.78) / (0.15 * 0.62)))
-          );
-          const lines = wrapAdjoiningLines(adjText, maxCharsPerLine);
-          const lineStep = adjHeight * 1.5;
           const baseOutDistance = Math.max(offset * 1.9, adjHeight * 2.5);
-          const firstLineHeight = Math.max(
+          const fittedAdjHeight = Math.max(
             0.15,
-            Math.min(adjHeight, (bestEdge.len * 0.78) / Math.max(lines[0].length * 0.62, 1))
+            Math.min(adjHeight, (bestEdge.len * 0.78) / Math.max(adjText.length * 0.62, 1))
           );
           const probeLabel = {
             x: midX + outNx * baseOutDistance,
             y: midY + outNy * baseOutDistance,
-            height: firstLineHeight,
+            height: fittedAdjHeight,
             angle,
-            text: lines[0]
+            text: adjText
           };
           if (labelHitsPolygon(probeLabel, polygonPts, 1.15)) {
             outNx = -outNx;
             outNy = -outNy;
           }
 
-          lines.forEach((lineText, lineIndex) => {
-            const fittedAdjHeight = Math.max(
-              0.15,
-              Math.min(adjHeight, (bestEdge.len * 0.78) / Math.max(lineText.length * 0.62, 1))
-            );
-            const stackOffset = (lines.length - 1 - lineIndex) * lineStep;
-            const distance = baseOutDistance + stackOffset;
-            list.push({
-              x: midX + outNx * distance,
-              y: midY + outNy * distance,
-              height: Number(fittedAdjHeight.toFixed(2)),
-              angle,
-              text: lineText,
-              isPoint: false,
-              isInside: false,
-              colorCode: "2",
-              isAdjoining: true,
-              anchorX: midX,
-              anchorY: midY,
-              outNx,
-              outNy,
-              edgeIndex: longestIdx,
-              runIndices: run.indices
-            });
+          list.push({
+            x: midX + outNx * baseOutDistance,
+            y: midY + outNy * baseOutDistance,
+            height: Number(fittedAdjHeight.toFixed(2)),
+            angle,
+            text: adjText,
+            isPoint: false,
+            isInside: false,
+            colorCode: "2",
+            isAdjoining: true,
+            anchorX: midX,
+            anchorY: midY,
+            outNx,
+            outNy,
+            edgeIndex: longestIdx,
+            runIndices: run.indices
           });
         }
 
