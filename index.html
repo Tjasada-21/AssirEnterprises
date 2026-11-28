@@ -292,6 +292,26 @@
     .advanced-content { display: grid; gap: 16px; padding: 16px; }
     .plot-options { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
     .plot-options .field { min-width: 140px; }
+    .preview-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 9px;
+    }
+    .preview-toolbar .helper { margin: 0; }
+    .preview-toolbar button, .leg-map-table .clean-adjoining-button {
+      min-height: 32px;
+      padding: 6px 10px;
+      font-size: 0.75rem;
+    }
+    .preview-toolbar-actions, .adjoining-cell {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .adjoining-cell input[type="text"] { flex: 1 1 auto; min-width: 180px; }
 
     button {
       min-height: 42px;
@@ -421,7 +441,10 @@
       height: 360px;
       background: #0a1322;
       border: 0;
+      cursor: grab;
+      touch-action: none;
     }
+    canvas#previewCanvas:active { cursor: grabbing; }
     pre {
       max-height: 390px;
       margin: 0;
@@ -563,8 +586,8 @@
        
       </div>
       <div class="processing-note">
-        <strong>Local OCR enhancement</strong>
-        <span>The scanner deskews, upscales and lightly enhances each page. For faint traverse text, use the Typical Bearing Block preset or drag a tight crop around the beginning and thence lines.</span>
+        <strong>Local scanner startup</strong>
+        <span>Run <code>py -3.11 scan_title.py --serve</code> from the project folder (port 8765). Crop images tightly around the title or traverse text for faster, clearer Deep Read results.</span>
       </div>
       <span id="ocrStatus" class="scan-status" role="status" aria-live="polite"></span>
 
@@ -640,21 +663,15 @@
           </div>
           <div class="plot-options">
             <label class="field">Drawing scale
-              <select id="drawingScale">
+              <select id="drawingScale" onchange="rebuildFromTable()">
                 <option value="100">1:100</option>
                 <option value="200">1:200</option>
                 <option value="500">1:500</option>
                 <option value="1000">1:1000</option>
               </select>
             </label>
-            <label class="field">Units
-              <select id="drawingUnits">
-                <option value="M">Meters</option>
-                <option value="MM">Millimeters</option>
-              </select>
-            </label>
-            <label class="check-option"><input type="checkbox" id="includeNorth" checked /> North arrow</label>
-            <label class="check-option"><input type="checkbox" id="createLayers" checked /> Survey &amp; annotation layers</label>
+            <label class="check-option"><input type="checkbox" id="createLayers" checked onchange="rebuildFromTable()" /> Survey &amp; annotation layers</label>
+            <label class="check-option"><input type="checkbox" id="showLegAnnotations" onchange="rebuildFromTable()" /> Bearing and distance labels on boundary legs</label>
           </div>
         </div>
       </details>
@@ -705,6 +722,14 @@
       <div class="output-grid">
         <section class="output-card" aria-labelledby="previewHeading">
           <h3 id="previewHeading">2D lot preview</h3>
+          <div class="preview-toolbar" aria-label="Preview controls">
+            <span class="helper">Drag to pan; use the wheel or buttons to zoom.</span>
+            <div class="preview-toolbar-actions">
+              <button type="button" class="secondary" id="previewZoomOut" aria-label="Zoom out">-</button>
+              <button type="button" class="secondary" id="previewZoomIn" aria-label="Zoom in">+</button>
+              <button type="button" class="secondary" id="previewReset">Reset view</button>
+            </div>
+          </div>
           <div class="preview-frame">
             <canvas id="previewCanvas" width="480" height="360" aria-label="2D preview of the plotted lot"></canvas>
           </div>
@@ -754,6 +779,9 @@
     };
     let sourceScanImages = [];
     let activeSourceLegIndex = null;
+    let previewViewState = { zoom: 1, panX: 0, panY: 0 };
+    let previewRenderState = null;
+    let previewPanState = null;
 
     function healOcrTitleText(raw) {
       let t = String(raw || "");
@@ -829,6 +857,8 @@
     const SCAN_API_URL = "http://127.0.0.1:8765/scan";
     const CORRECT_API_URL = "http://127.0.0.1:8765/correct";
     const DEEP_READ_API_URL = "http://127.0.0.1:8765/deep-read";
+    const LOCAL_SCANNER_START_HINT =
+      "Run py -3.11 scan_title.py --serve from the project folder (port 8765).";
 
     const cropState = {
       bitmap: null,
@@ -1107,7 +1137,7 @@
           body: scanBlob
         });
       } catch (error) {
-        throw new Error("Cannot reach the local RapidOCR server. Start it with py -3.11 scan_title.py --serve and allow local-network access if prompted.");
+        throw new Error("Cannot reach the local scan service at 127.0.0.1:8765. " + LOCAL_SCANNER_START_HINT);
       }
 
       let data;
@@ -1153,7 +1183,7 @@
           body: JSON.stringify({ text })
         });
       } catch (error) {
-        throw new Error("Cannot reach the local RapidOCR correction service.");
+        throw new Error("Cannot reach the local correction service at 127.0.0.1:8765. " + LOCAL_SCANNER_START_HINT);
       }
 
       let data;
@@ -1178,7 +1208,8 @@
           body: imageBlob
         });
       } catch (error) {
-        throw new Error("Cannot reach the local Deep Read service. Start scan_title.py --serve and ensure Ollama is running with qwen2.5vl:3b.");
+        throw new Error("Cannot reach the local Deep Read service at 127.0.0.1:8765. " +
+          LOCAL_SCANNER_START_HINT + " Ensure Ollama is running with qwen2.5vl:3b.");
       }
 
       let data;
@@ -1421,8 +1452,9 @@
 
     function cleanCadText(str, fallback = "LABEL") {
       const cleaned = String(str || "")
-        .replace(/[\r\n]+/g, " ")
-        .replace(/[,]+/g, " ")
+        .replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, " ")
+        .replace(/[,;]+/g, " ")
+        .replace(/["\\^%]+/g, " ")
         .trim()
         .replace(/\s+/g, " ");
       return cleaned.length > 0 ? cleaned : fallback;
@@ -1434,13 +1466,16 @@
     }
 
     function cleanAdjoiningName(rawSegment) {
-      const planRefPattern = /\b(?:PCS|PSD|PSU|PSA|PLS|CAD|LRC)\s*[-\u2013\u2014]?\s*[A-Z0-9]+(?:[-/][A-Z0-9]+)*/gi;
+      const planRefPattern = /\b(?:LRA\s+)?(?:PCS|PSD|PSU|PSA|PLS|CAD|LRC)\s*[-\u2013\u2014]?\s*[A-Z0-9]+(?:[-/][A-Z0-9]+)*/gi;
       const roadPattern = /\bROAD(?:\s+LOT\s+[A-Z0-9-]+)?(?:\s+BLOCK\s+[A-Z0-9-]+)?\b/gi;
       const text = String(rawSegment || "")
         .replace(/\(\s*(road(?:\s+lot(?:\s+[A-Z0-9-]+)?)?)\s*\)/gi, " $1 ")
         // Keep reference codes printed in parentheses, e.g. (LRA) on a plan number.
         .replace(/\(([^)]*)\)/g, " $1 ")
-        .replace(/^(?:by|along|with)\s+/i, "")
+        .replace(/^(?:(?:NE|NW|SE|SW|N|S|E|W|NORTHEAST|NORTHWEST|SOUTHEAST|SOUTHWEST|NORTH|SOUTH|EAST|WEST)\.?\s+)?(?:along\s+(?:the\s+)?(?:lines?|points?)\s*[0-9,\s-]+\s+)?(?:by|along|with|adjoining|abutting|bordering)\s+/i, "")
+        .replace(/\s*(?:&(?:amp;)?|AND)\s+(?:NE|NW|SE|SW|NORTHEAST|NORTHWEST|SOUTHEAST|SOUTHWEST|NORTH|SOUTH|EAST|WEST)\b\.?[\s\S]*$/i, "")
+        .replace(/\b(?:(?:on\s+)?the\s+)?(?:NE|NW|SE|SW|N|S|E|W|NORTHEAST|NORTHWEST|SOUTHEAST|SOUTHWEST|NORTH|SOUTH|EAST|WEST)\s+(?:SIDE\s+)?ALONG\s+(?:THE\s+)?(?:LINE|LINES|POINT|POINTS)\b[\s\S]*$/i, "")
+        .replace(/\bALONG\s+(?:THE\s+)?(?:LINE|LINES|POINT|POINTS)\s+[0-9,\s-]+\s+(?:BY|TO)\b/gi, " ")
         .replace(/\s+/g, " ")
         .trim()
         .toUpperCase();
@@ -1457,7 +1492,40 @@
         .trim();
       const orderedPlanRefs = planRefs.map((ref) => ref.replace(/\s*[-\u2013\u2014]\s*/g, "-"));
 
-      return [lotName, ...roadNames, ...orderedPlanRefs].filter(Boolean).join(" ");
+      const combined = [lotName, ...roadNames, ...orderedPlanRefs].filter(Boolean).join(" ");
+      return combined.length > 54 ? combined.slice(0, 51).trimEnd() + "..." : combined;
+    }
+
+    function wrapAdjoiningLines(labelText, maxCharsPerLine = 26) {
+      const maxChars = Math.max(4, Math.floor(maxCharsPerLine));
+      const words = String(labelText || "").trim().split(/\s+/).filter(Boolean);
+      if (!words.length) return ["ADJOINING_LOT"];
+
+      const lines = [];
+      let current = "";
+      let truncated = false;
+      for (const rawWord of words) {
+        const word = rawWord.length > maxChars
+          ? rawWord.slice(0, maxChars - 3) + "..."
+          : rawWord;
+        if (word !== rawWord) truncated = true;
+        const next = current ? `${current} ${word}` : word;
+        if (next.length <= maxChars || !current) {
+          current = next.slice(0, maxChars);
+        } else if (lines.length === 0) {
+          lines.push(current);
+          current = word;
+        } else {
+          truncated = true;
+          break;
+        }
+      }
+      if (current) lines.push(current);
+      if (truncated && lines.length > 1 && !lines[1].endsWith("...")) {
+        const tail = lines[1].slice(0, maxChars - 3).trimEnd();
+        lines[1] = (tail || lines[1].slice(0, maxChars - 3)) + "...";
+      }
+      return lines.slice(0, 2);
     }
 
     const COMPASS_DIRECTION_PATTERN =
@@ -2066,7 +2134,7 @@
     }
 
     function mapAdjoiningLotsToLegs(rawText, legs, edgeNormals) {
-      const mapped = legs.map((l) => l.inlineAdjoining || "");
+      const mapped = legs.map((l) => cleanAdjoiningName(l.inlineAdjoining || ""));
       const nLegs = legs.length;
       if (!nLegs) return mapped;
 
@@ -2418,16 +2486,32 @@
         }
 
         const tdAdj = document.createElement("td");
+        const adjoiningCell = document.createElement("div");
+        adjoiningCell.className = "adjoining-cell";
         const input = document.createElement("input");
         input.type = "text";
         input.value = legAdjoining[i] || "";
         input.dataset.legIndex = String(i);
+        input.setAttribute("aria-label", `Adjoining lot or feature for line ${i + 1}`);
         input.addEventListener("input", (e) => {
           const idx = Number(e.target.dataset.legIndex);
           currentState.legAdjoining[idx] = e.target.value.trim();
           buildScrAndPreview();
         });
-        tdAdj.appendChild(input);
+        const cleanButton = document.createElement("button");
+        cleanButton.type = "button";
+        cleanButton.className = "secondary clean-adjoining-button";
+        cleanButton.textContent = "Clean";
+        cleanButton.setAttribute("aria-label", `Clean adjoining label for line ${i + 1}`);
+        cleanButton.title = "Remove trailing direction and line details from this label";
+        cleanButton.addEventListener("click", () => {
+          const cleaned = cleanAdjoiningName(input.value);
+          input.value = cleaned;
+          currentState.legAdjoining[i] = cleaned;
+          buildScrAndPreview();
+        });
+        adjoiningCell.append(input, cleanButton);
+        tdAdj.appendChild(adjoiningCell);
 
         tr.appendChild(tdLine);
         tr.appendChild(tdBearing);
@@ -2438,9 +2522,10 @@
       });
     }
 
-    function drawPreview(vertices, labels, includeNorth = true, scaleText = "1:100") {
+    function drawPreview(vertices, labels, scaleText = "1:100") {
       const canvas = document.getElementById("previewCanvas");
       const ctx = canvas.getContext("2d");
+      previewRenderState = { vertices, labels, scaleText };
       ctx.clearRect(0, 0, canvas.width, canvas.height);
 
       if (!vertices || vertices.length < 2) return;
@@ -2453,7 +2538,7 @@
         if (p.y > maxY) maxY = p.y;
       }
       for (const l of labels) {
-        const corners = getObbCorners(l, 1.0);
+        const corners = getObbCorners(l, 1.05);
         for (const c of corners) {
           if (c.x < minX) minX = c.x;
           if (c.x > maxX) maxX = c.x;
@@ -2465,11 +2550,14 @@
       const pad = 36;
       const spanX = Math.max(maxX - minX, 1e-3);
       const spanY = Math.max(maxY - minY, 1e-3);
-      const scale = Math.min((canvas.width - pad * 2) / spanX, (canvas.height - pad * 2) / spanY);
+      const baseScale = Math.min((canvas.width - pad * 2) / spanX, (canvas.height - pad * 2) / spanY);
+      const scale = baseScale * previewViewState.zoom;
+      const centerX = (minX + maxX) / 2;
+      const centerY = (minY + maxY) / 2;
 
       const toPx = (x, y) => ({
-        px: pad + (x - minX) * scale,
-        py: canvas.height - pad - (y - minY) * scale
+        px: canvas.width / 2 + (x - centerX) * scale + previewViewState.panX,
+        py: canvas.height / 2 - (y - centerY) * scale + previewViewState.panY
       });
 
       ctx.strokeStyle = "#38bdf8";
@@ -2487,39 +2575,16 @@
       ctx.textBaseline = "middle";
       for (const l of labels) {
         const { px, py } = toPx(l.x, l.y);
-        const fontPx = Math.max(9, Math.min(14, l.height * scale * 0.72));
+        const fontPx = Math.max(4, Math.min(18, l.height * scale * 0.72));
         ctx.font = `${fontPx.toFixed(1)}px Consolas, monospace`;
         ctx.save();
         ctx.translate(px, py);
         ctx.rotate((-(l.angle || 0) * Math.PI) / 180);
-        if (l.isPoint) ctx.fillStyle = "#22c55e";
+        if (l.isLegAnnotation) ctx.fillStyle = "#7dd3fc";
+        else if (l.isPoint) ctx.fillStyle = "#22c55e";
         else if (l.isInside) ctx.fillStyle = "#f8fafc";
         else ctx.fillStyle = "#fbbf24";
         ctx.fillText(l.text, 0, 0);
-        ctx.restore();
-      }
-
-      if (includeNorth) {
-        ctx.save();
-        ctx.strokeStyle = "#ef4444";
-        ctx.fillStyle = "#ef4444";
-        ctx.lineWidth = 2;
-        const nx = canvas.width - 32;
-        const ny = 34;
-        ctx.beginPath();
-        ctx.moveTo(nx, ny - 17);
-        ctx.lineTo(nx - 7, ny + 10);
-        ctx.lineTo(nx, ny + 5);
-        ctx.lineTo(nx + 7, ny + 10);
-        ctx.closePath();
-        ctx.fill();
-        ctx.beginPath();
-        ctx.moveTo(nx, ny + 7);
-        ctx.lineTo(nx, ny + 22);
-        ctx.stroke();
-        ctx.textAlign = "center";
-        ctx.font = "bold 12px Arial";
-        ctx.fillText("N", nx, ny - 24);
         ctx.restore();
       }
 
@@ -2527,11 +2592,82 @@
       ctx.fillStyle = "#94a3b8";
       ctx.textAlign = "right";
       ctx.font = "11px Consolas, monospace";
-      ctx.fillText(`Scale ${scaleText}`, canvas.width - 14, canvas.height - 10);
+      ctx.fillText(`Scale ${scaleText} | Zoom ${Math.round(previewViewState.zoom * 100)}%`, canvas.width - 14, canvas.height - 10);
       ctx.restore();
     }
 
+    function redrawPreview() {
+      if (!previewRenderState) return;
+      drawPreview(
+        previewRenderState.vertices,
+        previewRenderState.labels,
+        previewRenderState.scaleText
+      );
+    }
+
+    function setPreviewZoom(factor, anchorX, anchorY) {
+      const canvas = document.getElementById("previewCanvas");
+      const previousZoom = previewViewState.zoom;
+      const nextZoom = Math.max(0.5, Math.min(8, previousZoom * factor));
+      const ratio = nextZoom / previousZoom;
+      const offsetX = anchorX - canvas.width / 2;
+      const offsetY = anchorY - canvas.height / 2;
+      previewViewState.panX = offsetX - (offsetX - previewViewState.panX) * ratio;
+      previewViewState.panY = offsetY - (offsetY - previewViewState.panY) * ratio;
+      previewViewState.zoom = nextZoom;
+      redrawPreview();
+    }
+
+    function resetPreviewView() {
+      previewViewState = { zoom: 1, panX: 0, panY: 0 };
+      redrawPreview();
+    }
+
+    const previewCanvas = document.getElementById("previewCanvas");
+    previewCanvas.addEventListener("wheel", (event) => {
+      event.preventDefault();
+      const rect = previewCanvas.getBoundingClientRect();
+      const anchorX = (event.clientX - rect.left) * previewCanvas.width / rect.width;
+      const anchorY = (event.clientY - rect.top) * previewCanvas.height / rect.height;
+      setPreviewZoom(event.deltaY < 0 ? 1.2 : 1 / 1.2, anchorX, anchorY);
+    }, { passive: false });
+    previewCanvas.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0) return;
+      const rect = previewCanvas.getBoundingClientRect();
+      previewPanState = {
+        pointerId: event.pointerId,
+        x: (event.clientX - rect.left) * previewCanvas.width / rect.width,
+        y: (event.clientY - rect.top) * previewCanvas.height / rect.height,
+        panX: previewViewState.panX,
+        panY: previewViewState.panY
+      };
+      previewCanvas.setPointerCapture(event.pointerId);
+      event.preventDefault();
+    });
+    previewCanvas.addEventListener("pointermove", (event) => {
+      if (!previewPanState || previewPanState.pointerId !== event.pointerId) return;
+      const rect = previewCanvas.getBoundingClientRect();
+      previewViewState.panX = previewPanState.panX +
+        (event.clientX - rect.left) * previewCanvas.width / rect.width - previewPanState.x;
+      previewViewState.panY = previewPanState.panY +
+        (event.clientY - rect.top) * previewCanvas.height / rect.height - previewPanState.y;
+      redrawPreview();
+    });
+    const stopPreviewPan = () => {
+      previewPanState = null;
+    };
+    previewCanvas.addEventListener("pointerup", stopPreviewPan);
+    previewCanvas.addEventListener("pointercancel", stopPreviewPan);
+    document.getElementById("previewZoomIn").addEventListener("click", () => {
+      setPreviewZoom(1.25, previewCanvas.width / 2, previewCanvas.height / 2);
+    });
+    document.getElementById("previewZoomOut").addEventListener("click", () => {
+      setPreviewZoom(1 / 1.25, previewCanvas.width / 2, previewCanvas.height / 2);
+    });
+    document.getElementById("previewReset").addEventListener("click", resetPreviewView);
+
     function processTitle(autoSyncFields = true) {
+      if (autoSyncFields) resetPreviewView();
       const raw = document.getElementById("titleText").value;
       const parts = document.getElementById("startCoord").value.split(",").map(Number);
       const startX = Number.isFinite(parts[0]) ? parts[0] : 100;
@@ -2741,9 +2877,8 @@
       const offset = parsePositiveNumber(document.getElementById("labelOffset").value, 2.4);
       const scaleDenominator = Number(document.getElementById("drawingScale").value) || 100;
       const scaleText = `1:${scaleDenominator}`;
-      const drawingUnits = document.getElementById("drawingUnits").value;
-      const includeNorth = document.getElementById("includeNorth").checked;
       const createLayers = document.getElementById("createLayers").checked;
+      const showLegAnnotations = document.getElementById("showLegAnnotations").checked;
 
       const lotTitle = document.getElementById("lotTitleInput").value.trim() || "LOT_1";
       const planRef = document.getElementById("planRefInput").value.trim();
@@ -2751,6 +2886,90 @@
 
       const polygonPts = vertices.slice(0, legs.length);
       const runs = buildGroupedAdjoiningRuns(legAdjoining, legs.length);
+
+      const orientation = (a, b, c) =>
+        (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+      const onSegment = (a, b, p) =>
+        p.x >= Math.min(a.x, b.x) - 1e-9 &&
+        p.x <= Math.max(a.x, b.x) + 1e-9 &&
+        p.y >= Math.min(a.y, b.y) - 1e-9 &&
+        p.y <= Math.max(a.y, b.y) + 1e-9;
+      function segmentsIntersect(a, b, c, d) {
+        const o1 = orientation(a, b, c);
+        const o2 = orientation(a, b, d);
+        const o3 = orientation(c, d, a);
+        const o4 = orientation(c, d, b);
+        if (((o1 > 1e-9 && o2 < -1e-9) || (o1 < -1e-9 && o2 > 1e-9)) &&
+            ((o3 > 1e-9 && o4 < -1e-9) || (o3 < -1e-9 && o4 > 1e-9))) {
+          return true;
+        }
+        return (
+          (Math.abs(o1) <= 1e-9 && onSegment(a, b, c)) ||
+          (Math.abs(o2) <= 1e-9 && onSegment(a, b, d)) ||
+          (Math.abs(o3) <= 1e-9 && onSegment(c, d, a)) ||
+          (Math.abs(o4) <= 1e-9 && onSegment(c, d, b))
+        );
+      }
+
+      function labelHitsPolygon(lbl, poly, pad = 1.15) {
+        if (pointInPolygon(lbl.x, lbl.y, poly)) return true;
+        const corners = getObbCorners(lbl, pad);
+        if (corners.some((corner) => pointInPolygon(corner.x, corner.y, poly))) return true;
+
+        for (let i = 0; i < corners.length; i++) {
+          const boxA = corners[i];
+          const boxB = corners[(i + 1) % corners.length];
+          for (let j = 0; j < poly.length; j++) {
+            if (segmentsIntersect(boxA, boxB, poly[j], poly[(j + 1) % poly.length])) {
+              return true;
+            }
+          }
+        }
+        return false;
+      }
+
+      function nearestPolygonEdge(x, y, poly, nEdges) {
+        let bestIdx = 0;
+        let bestDist = Infinity;
+        let bestPx = x;
+        let bestPy = y;
+        for (let e = 0; e < nEdges; e++) {
+          const a = poly[e];
+          const b = poly[(e + 1) % nEdges];
+          const vx = b.x - a.x;
+          const vy = b.y - a.y;
+          const lenSq = vx * vx + vy * vy;
+          const t = lenSq > 1e-9
+            ? Math.max(0, Math.min(1, ((x - a.x) * vx + (y - a.y) * vy) / lenSq))
+            : 0;
+          const px = a.x + t * vx;
+          const py = a.y + t * vy;
+          const dist = Math.hypot(x - px, y - py);
+          if (dist < bestDist) {
+            bestDist = dist;
+            bestIdx = e;
+            bestPx = px;
+            bestPy = py;
+          }
+        }
+        return { index: bestIdx, dist: bestDist, px: bestPx, py: bestPy };
+      }
+
+      function labelBoundaryInfo(lbl, minClearance, pad = 1.1) {
+        const near = nearestPolygonEdge(lbl.x, lbl.y, polygonPts, legs.length);
+        const edge = edgeNormals[near.index];
+        const corners = getObbCorners(lbl, pad);
+        const projectedRadius = corners.reduce((radius, corner) => Math.max(
+          radius,
+          Math.abs((corner.x - lbl.x) * edge.nx + (corner.y - lbl.y) * edge.ny)
+        ), 0);
+        return {
+          near,
+          edge,
+          intersectsPolygon: labelHitsPolygon(lbl, polygonPts, pad),
+          requiredClearance: Math.max(minClearance, projectedRadius + 0.18)
+        };
+      }
 
       function createCandidates(scaleFactor) {
         const h = Math.max(0.15, Number((baseHeight * scaleFactor).toFixed(2)));
@@ -2760,7 +2979,6 @@
           const p1 = vertices[i];
           const prevEdge = edgeNormals[(i - 1 + legs.length) % legs.length];
           const currEdge = edgeNormals[i];
-
           let bx = prevEdge.nx + currEdge.nx;
           let by = prevEdge.ny + currEdge.ny;
           const bLen = Math.hypot(bx, by);
@@ -2772,25 +2990,28 @@
             by = currEdge.ny;
           }
 
-          let ptLabelX = p1.x + bx * (offset * 0.75);
-          let ptLabelY = p1.y + by * (offset * 0.75);
-
-          if (pointInPolygon(ptLabelX, ptLabelY, polygonPts)) {
-            bx = -bx;
-            by = -by;
-            ptLabelX = p1.x + bx * (offset * 0.75);
-            ptLabelY = p1.y + by * (offset * 0.75);
-          }
+          const ptDist = Math.max(offset * 1.05, h * 1.6);
+          let ptLabelX = p1.x + bx * ptDist;
+          let ptLabelY = p1.y + by * ptDist;
 
           const ptText = cleanCadText(`PT${i + 1}`, `PT${i + 1}`);
-          const ptHeight = Math.min(
-            h * 0.9,
-            Math.max(h * 0.6, Math.min(prevEdge.len, currEdge.len) * 0.12)
-          );
+          const ptHeight = Math.max(0.15, Number((h * 0.85).toFixed(2)));
+          const pointProbe = {
+            x: ptLabelX,
+            y: ptLabelY,
+            height: ptHeight,
+            angle: 0,
+            text: ptText
+          };
+          if (labelHitsPolygon(pointProbe, polygonPts, 1.1)) {
+            ptLabelX = p1.x - bx * ptDist;
+            ptLabelY = p1.y - by * ptDist;
+          }
+
           list.push({
             x: ptLabelX,
             y: ptLabelY,
-            height: Number(ptHeight.toFixed(2)),
+            height: ptHeight,
             angle: 0,
             text: ptText,
             isPoint: true,
@@ -2799,73 +3020,101 @@
           });
         }
 
-        const adjHeight = Math.max(0.15, Number((h * 0.92).toFixed(2)));
+        const adjHeight = Math.max(0.15, Number((h * 0.85).toFixed(2)));
         for (const run of runs) {
-          const firstIdx = run.indices[0];
-          const lastIdx = run.indices[run.indices.length - 1];
-          const pStart = vertices[firstIdx];
-          const pEnd = vertices[lastIdx + 1];
-
-          let totalLen = 0, sumMx = 0, sumMy = 0, sumNx = 0, sumNy = 0;
           let longestIdx = run.indices[0];
           for (const idx of run.indices) {
-            const a = vertices[idx];
-            const b = vertices[idx + 1];
-            const edge = edgeNormals[idx];
-            sumMx += ((a.x + b.x) / 2) * edge.len;
-            sumMy += ((a.y + b.y) / 2) * edge.len;
-            sumNx += edge.nx * edge.len;
-            sumNy += edge.ny * edge.len;
-            totalLen += edge.len;
-            if (edge.len > edgeNormals[longestIdx].len) longestIdx = idx;
+            if (edgeNormals[idx].len > edgeNormals[longestIdx].len) {
+              longestIdx = idx;
+            }
           }
 
-          // A label spanning a bent run must sit on one straight leg; the chord
-          // between the run's ends can cross the lot and put the text inside it.
           const bestA = vertices[longestIdx];
           const bestB = vertices[longestIdx + 1];
           const bestEdge = edgeNormals[longestIdx];
           const midX = (bestA.x + bestB.x) / 2;
           const midY = (bestA.y + bestB.y) / 2;
-          const outNx = bestEdge.nx;
-          const outNy = bestEdge.ny;
-
-          let lx = midX + outNx * (offset * 1.75);
-          let ly = midY + outNy * (offset * 1.75);
-          if (pointInPolygon(lx, ly, polygonPts)) {
-            lx = midX - outNx * (offset * 1.75);
-            ly = midY - outNy * (offset * 1.75);
-          }
+          let outNx = bestEdge.nx;
+          let outNy = bestEdge.ny;
 
           const angle = readableParallelAngleDeg(bestB.x - bestA.x, bestB.y - bestA.y);
           const adjText = cleanCadText(run.label, "ADJOINING_LOT");
-          // Do not shrink a long adjoining name into an unreadable speck; it is
-          // placed outside the boundary, so it may run past its own leg.
-          const fittedAdjHeight = Math.min(
-            adjHeight,
-            Math.max(
-              h * 0.55,
-              (totalLen * 0.78) / Math.max(adjText.length * 0.62, 1)
-            )
+          const maxCharsPerLine = Math.min(
+            24,
+            Math.max(4, Math.floor((bestEdge.len * 0.78) / (0.15 * 0.62)))
           );
-
-          list.push({
-            x: lx,
-            y: ly,
-            height: Number(fittedAdjHeight.toFixed(2)),
+          const lines = wrapAdjoiningLines(adjText, maxCharsPerLine);
+          const lineStep = adjHeight * 1.5;
+          const baseOutDistance = Math.max(offset * 1.9, adjHeight * 2.5);
+          const firstLineHeight = Math.max(
+            0.15,
+            Math.min(adjHeight, (bestEdge.len * 0.78) / Math.max(lines[0].length * 0.62, 1))
+          );
+          const probeLabel = {
+            x: midX + outNx * baseOutDistance,
+            y: midY + outNy * baseOutDistance,
+            height: firstLineHeight,
             angle,
-            text: adjText,
-            isPoint: false,
-            isInside: false,
-            colorCode: "2",
-            isAdjoining: true,
-            anchorX: midX,
-            anchorY: midY,
-            outNx,
-            outNy,
-            edgeIndex: longestIdx,
-            runIndices: run.indices
+            text: lines[0]
+          };
+          if (labelHitsPolygon(probeLabel, polygonPts, 1.15)) {
+            outNx = -outNx;
+            outNy = -outNy;
+          }
+
+          lines.forEach((lineText, lineIndex) => {
+            const fittedAdjHeight = Math.max(
+              0.15,
+              Math.min(adjHeight, (bestEdge.len * 0.78) / Math.max(lineText.length * 0.62, 1))
+            );
+            const stackOffset = (lines.length - 1 - lineIndex) * lineStep;
+            const distance = baseOutDistance + stackOffset;
+            list.push({
+              x: midX + outNx * distance,
+              y: midY + outNy * distance,
+              height: Number(fittedAdjHeight.toFixed(2)),
+              angle,
+              text: lineText,
+              isPoint: false,
+              isInside: false,
+              colorCode: "2",
+              isAdjoining: true,
+              anchorX: midX,
+              anchorY: midY,
+              outNx,
+              outNy,
+              edgeIndex: longestIdx,
+              runIndices: run.indices
+            });
           });
+        }
+
+        if (showLegAnnotations) {
+          for (let i = 0; i < legs.length; i++) {
+            const start = vertices[i];
+            const end = vertices[i + 1];
+            const edge = edgeNormals[i];
+            const text = cleanCadText(
+              `${legs[i].cad} | ${legs[i].dist.toFixed(2)} m`,
+              `LEG ${i + 1}`
+            );
+            const height = Math.max(
+              0.15,
+              Math.min(h * 0.55, (edge.len * 0.55) / Math.max(text.length * 0.62, 1))
+            );
+            list.push({
+              x: (start.x + end.x) / 2,
+              y: (start.y + end.y) / 2,
+              height: Number(height.toFixed(2)),
+              angle: readableParallelAngleDeg(edge.dx, edge.dy),
+              text,
+              isPoint: false,
+              isInside: false,
+              isFixed: true,
+              isLegAnnotation: true,
+              colorCode: "4"
+            });
+          }
         }
 
         const cx = polygonPts.reduce((acc, p) => acc + p.x, 0) / polygonPts.length;
@@ -2898,25 +3147,28 @@
       let candidates = createCandidates(scaleFactor);
       let stillOverlapping = false;
 
-      for (let attempt = 0; attempt < 12; attempt++) {
+      for (let attempt = 0; attempt < 14; attempt++) {
         candidates = createCandidates(scaleFactor);
         stillOverlapping = false;
 
-        for (let pass = 0; pass < 240; pass++) {
+        for (let pass = 0; pass < 300; pass++) {
           let moved = false;
 
           for (let i = 0; i < candidates.length; i++) {
             for (let j = i + 1; j < candidates.length; j++) {
               const a = candidates[i];
               const b = candidates[j];
-              const info = obbOverlapInfo(a, b, 1.2);
+              const aFixed = a.isInside || a.isFixed;
+              const bFixed = b.isInside || b.isFixed;
+              if (aFixed && bFixed) continue;
+              const info = obbOverlapInfo(a, b, 1.3);
               if (!info) continue;
 
-              const push = (info.overlap / 2) + 0.08;
-              if (a.isInside && !b.isInside) {
+              const push = (info.overlap / 2) + 0.14;
+              if (aFixed) {
                 b.x += info.nx * push * 2;
                 b.y += info.ny * push * 2;
-              } else if (!a.isInside && b.isInside) {
+              } else if (bFixed) {
                 a.x -= info.nx * push * 2;
                 a.y -= info.ny * push * 2;
               } else {
@@ -2929,91 +3181,56 @@
             }
           }
 
-          const minLineClearance = Math.max(0.35, baseHeight * scaleFactor * 0.9);
+          const minClearance = Math.max(0.55, baseHeight * scaleFactor * 1.25);
           for (const lbl of candidates) {
-            if (lbl.isInside) continue;
+            if (lbl.isInside || lbl.isFixed) continue;
 
-            const labelHalfWidth = Math.max(lbl.height * 0.8, lbl.text.length * lbl.height * 0.31) * 1.2;
-            const labelHalfHeight = lbl.height * 0.65 * 1.2;
-            // An adjoining label is rotated to run along its boundary, so only its
-            // thickness needs clearing; using its full length pushed long names
-            // many metres away from the line they describe.
-            const lblClearance = lbl.isAdjoining
-              ? Math.max(minLineClearance, labelHalfHeight * 1.6)
-              : Math.max(minLineClearance, labelHalfWidth + labelHalfHeight);
+            const boundary = labelBoundaryInfo(lbl, minClearance, 1.1);
+            const { near, edge, requiredClearance, intersectsPolygon } = boundary;
 
-            if (lbl.isAdjoining && lbl.runIndices && lbl.runIndices.length) {
-              const ax = lbl.anchorX;
-              const ay = lbl.anchorY;
-              const dx = lbl.x - ax;
-              const dy = lbl.y - ay;
-              const sideDistance = dx * lbl.outNx + dy * lbl.outNy;
-
-              if (pointInPolygon(lbl.x, lbl.y, polygonPts) || sideDistance < lblClearance) {
-                const firstIdx = Number.isInteger(lbl.edgeIndex) ? lbl.edgeIndex : lbl.runIndices[0];
-                const lastIdx = Number.isInteger(lbl.edgeIndex)
-                  ? lbl.edgeIndex
-                  : lbl.runIndices[lbl.runIndices.length - 1];
-                const pStart = vertices[firstIdx];
-                const pEnd = vertices[lastIdx + 1];
-                const runDx = pEnd.x - pStart.x;
-                const runDy = pEnd.y - pStart.y;
-                const runLenSq = runDx * runDx + runDy * runDy;
-
-                let x = ax + lbl.outNx * (lblClearance + offset * 0.25);
-                let y = ay + lbl.outNy * (lblClearance + offset * 0.25);
-
-                if (runLenSq > 1e-9) {
-                  const t = ((x - pStart.x) * runDx + (y - pStart.y) * runDy) / runLenSq;
-                  const clampedT = Math.max(0.12, Math.min(0.88, t));
-                  x = pStart.x + runDx * clampedT + lbl.outNx * (lblClearance + offset * 0.25);
-                  y = pStart.y + runDy * clampedT + lbl.outNy * (lblClearance + offset * 0.25);
+            if (intersectsPolygon || near.dist < requiredClearance) {
+              const pushDist = Math.max(
+                requiredClearance - near.dist + 0.18,
+                intersectsPolygon ? minClearance + offset * 0.4 : 0.18
+              );
+              const plusProbe = {
+                ...lbl,
+                x: lbl.x + edge.nx * pushDist,
+                y: lbl.y + edge.ny * pushDist
+              };
+              const minusProbe = {
+                ...lbl,
+                x: lbl.x - edge.nx * pushDist,
+                y: lbl.y - edge.ny * pushDist
+              };
+              const plusHits = labelHitsPolygon(plusProbe, polygonPts, 1.05);
+              const minusHits = labelHitsPolygon(minusProbe, polygonPts, 1.05);
+              let resolved = plusProbe;
+              const labelCenterInside = pointInPolygon(lbl.x, lbl.y, polygonPts);
+              if (!labelCenterInside && plusHits && !minusHits) {
+                resolved = minusProbe;
+              } else if (!labelCenterInside && plusHits && minusHits) {
+                const plusInside = pointInPolygon(plusProbe.x, plusProbe.y, polygonPts);
+                const minusInside = pointInPolygon(minusProbe.x, minusProbe.y, polygonPts);
+                if (plusInside && !minusInside) resolved = minusProbe;
+                else if (plusInside === minusInside) {
+                  const plusDistance = nearestPolygonEdge(
+                    plusProbe.x,
+                    plusProbe.y,
+                    polygonPts,
+                    legs.length
+                  ).dist;
+                  const minusDistance = nearestPolygonEdge(
+                    minusProbe.x,
+                    minusProbe.y,
+                    polygonPts,
+                    legs.length
+                  ).dist;
+                  if (minusDistance > plusDistance) resolved = minusProbe;
                 }
-
-                lbl.x = x;
-                lbl.y = y;
-                moved = true;
               }
-              continue;
-            }
-
-            let nearestEdge = -1;
-            let nearestDist = Infinity;
-            let nearestProjX = lbl.x;
-            let nearestProjY = lbl.y;
-            for (let e = 0; e < legs.length; e++) {
-              const p1 = vertices[e];
-              const p2 = vertices[e + 1];
-              const vx = p2.x - p1.x;
-              const vy = p2.y - p1.y;
-              const lenSq = vx * vx + vy * vy;
-              const t = lenSq > 1e-9
-                ? Math.max(0, Math.min(1, ((lbl.x - p1.x) * vx + (lbl.y - p1.y) * vy) / lenSq))
-                : 0;
-              const projX = p1.x + t * vx;
-              const projY = p1.y + t * vy;
-              const dSeg = Math.hypot(lbl.x - projX, lbl.y - projY);
-              if (dSeg < nearestDist) {
-                nearestDist = dSeg;
-                nearestEdge = e;
-                nearestProjX = projX;
-                nearestProjY = projY;
-              }
-            }
-
-            if (nearestEdge >= 0 &&
-                (pointInPolygon(lbl.x, lbl.y, polygonPts) || nearestDist < lblClearance)) {
-              const edge = edgeNormals[nearestEdge];
-              let candidateX = nearestProjX + edge.nx * (lblClearance + offset * 0.25);
-              let candidateY = nearestProjY + edge.ny * (lblClearance + offset * 0.25);
-
-              if (pointInPolygon(candidateX, candidateY, polygonPts)) {
-                candidateX = nearestProjX - edge.nx * (lblClearance + offset * 0.25);
-                candidateY = nearestProjY - edge.ny * (lblClearance + offset * 0.25);
-              }
-
-              lbl.x = candidateX;
-              lbl.y = candidateY;
+              lbl.x = resolved.x;
+              lbl.y = resolved.y;
               moved = true;
             }
           }
@@ -3023,12 +3240,26 @@
 
         for (let i = 0; i < candidates.length; i++) {
           for (let j = i + 1; j < candidates.length; j++) {
-            if (obbOverlapInfo(candidates[i], candidates[j], 1.05)) {
+            const aFixed = candidates[i].isInside || candidates[i].isFixed;
+            const bFixed = candidates[j].isInside || candidates[j].isFixed;
+            if (aFixed && bFixed) continue;
+            if (obbOverlapInfo(candidates[i], candidates[j], 1.08)) {
               stillOverlapping = true;
               break;
             }
           }
           if (stillOverlapping) break;
+        }
+        if (!stillOverlapping) {
+          const minClearance = Math.max(0.55, baseHeight * scaleFactor * 1.25);
+          for (const lbl of candidates) {
+            if (lbl.isInside || lbl.isFixed) continue;
+            const boundary = labelBoundaryInfo(lbl, minClearance, 1.08);
+            if (boundary.intersectsPolygon || boundary.near.dist < boundary.requiredClearance) {
+              stillOverlapping = true;
+              break;
+            }
+          }
         }
 
         if (!stillOverlapping) break;
@@ -3046,9 +3277,11 @@
           "-LAYER", "N", "LOT_POINTS", "C", "3", "LOT_POINTS", "",
           "-LAYER", "N", "LOT_ADJOINING", "C", "2", "LOT_ADJOINING", "",
           "-LAYER", "N", "LOT_INFO", "C", "7", "LOT_INFO", "",
-          "-LAYER", "N", "LOT_NORTH", "C", "1", "LOT_NORTH", "",
           "-LAYER", "S", "LOT_BOUNDARY", ""
         );
+        if (showLegAnnotations) {
+          scr.push("-LAYER", "N", "LOT_MEASUREMENTS", "C", "4", "LOT_MEASUREMENTS", "");
+        }
       }
 
       scr.push("_PLINE", `${fmt(startX)},${fmt(startY)}`);
@@ -3063,6 +3296,7 @@
           let labelLayer = "LOT_INFO";
           if (lbl.isPoint) labelLayer = "LOT_POINTS";
           else if (lbl.isAdjoining) labelLayer = "LOT_ADJOINING";
+          else if (lbl.isLegAnnotation) labelLayer = "LOT_MEASUREMENTS";
           scr.push("-LAYER", "S", labelLayer, "");
         }
         if (lbl.colorCode) {
@@ -3087,52 +3321,14 @@
           angle: lbl.angle,
           text: lbl.text,
           isPoint: lbl.isPoint,
-          isInside: lbl.isInside
+          isInside: lbl.isInside,
+          isLegAnnotation: lbl.isLegAnnotation
         });
-      }
-
-      if (includeNorth) {
-        let maxX = -Infinity, maxY = -Infinity;
-        for (const p of plotVertices) {
-          if (p.x > maxX) maxX = p.x;
-          if (p.y > maxY) maxY = p.y;
-        }
-        // Keep the north arrow clear of the adjoining labels placed outside the lot.
-        for (const lbl of candidates) {
-          for (const c of getObbCorners(lbl, 1.0)) {
-            if (c.x > maxX) maxX = c.x;
-            if (c.y > maxY) maxY = c.y;
-          }
-        }
-        const northX = maxX + offset * 3;
-        const northY = maxY + offset * 3;
-        const arrowSize = Math.max(offset * 1.2, baseHeight * 10);
-        if (createLayers) scr.push("-LAYER", "S", "LOT_NORTH", "");
-        scr.push(
-          "_LINE",
-          `${fmt(northX)},${fmt(northY - arrowSize)}`,
-          `${fmt(northX)},${fmt(northY + arrowSize)}`,
-          "",
-          "_TEXT",
-          "_J",
-          "_MC",
-          `${fmt(northX)},${fmt(northY + arrowSize * 1.35)}`,
-          `${fmt(Math.max(baseHeight, arrowSize * 0.35))}`,
-          "0",
-          "N",
-          "_TEXT",
-          "_J",
-          "_MC",
-          `${fmt(northX)},${fmt(northY - arrowSize * 1.55)}`,
-          `${fmt(Math.max(baseHeight * 0.8, arrowSize * 0.25))}`,
-          "0",
-          `SCALE ${scaleText} / ${drawingUnits}`
-        );
       }
 
       scr.push("");
       document.getElementById("scrOutput").textContent = scr.join("\n");
-      drawPreview(plotVertices, previewLabels, includeNorth, scaleText);
+      drawPreview(plotVertices, previewLabels, scaleText);
     }
 
     function downloadScr() {

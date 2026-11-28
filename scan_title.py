@@ -2154,7 +2154,10 @@ def serve(port: int = DEFAULT_PORT) -> None:
     if not 1 <= port <= 65535:
         raise ValueError("Port must be between 1 and 65535.")
     server = ThreadingHTTPServer(("127.0.0.1", port), ScanHandler)
-    print(f"RapidOCR server running at http://127.0.0.1:{port}/scan (Ctrl+C to stop)")
+    print(
+        f"Title scanner service listening at http://127.0.0.1:{port} "
+        "(endpoints: /scan, /correct, /deep-read; Ctrl+C to stop)"
+    )
     try:
         server.serve_forever()
     except KeyboardInterrupt:
@@ -2165,7 +2168,7 @@ def serve(port: int = DEFAULT_PORT) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Scan an image or run the local RapidOCR HTTP service."
+        description="Scan an image or run the local title scanning service."
     )
     parser.add_argument(
         "--serve",
@@ -2173,7 +2176,7 @@ def main() -> int:
         const=DEFAULT_PORT,
         type=int,
         metavar="PORT",
-        help="run the local OCR service (default port: 8765)",
+        help="run the local scan service (default port: 8765)",
     )
     parser.add_argument(
         "--crop",
