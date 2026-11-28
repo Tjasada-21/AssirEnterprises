@@ -1704,7 +1704,7 @@
     }
 
     // Words that belong in a land-title adjoining description. OCR slips such as
-    // LET for LOT, L0T, 1OT, P5D or B1OCK are snapped back onto these spellings
+    // LET for LOT, L0T, 1OT or B1OCK are snapped back onto these spellings
     // by both the parser and the Clean button.
     const ADJOINING_VOCAB = [
       "LOT", "LOTS", "BLOCK", "BLK", "PARCEL", "PARCELS", "HOMESITE", "SUBLOT",
@@ -1734,63 +1734,37 @@
         .replace(/[Z2]/g, "2");
     }
 
-    function adjoiningWordDistance(a, b) {
-      const s = String(a || "");
-      const t = String(b || "");
-      if (s === t) return 0;
-      if (!s.length) return t.length;
-      if (!t.length) return s.length;
-      let prev = new Array(t.length + 1);
-      let curr = new Array(t.length + 1);
-      for (let j = 0; j <= t.length; j += 1) prev[j] = j;
-      for (let i = 1; i <= s.length; i += 1) {
-        curr[0] = i;
-        for (let j = 1; j <= t.length; j += 1) {
-          const cost = s[i - 1] === t[j - 1] ? 0 : 1;
-          curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
-        }
-        const swap = prev;
-        prev = curr;
-        curr = swap;
-      }
-      return prev[t.length];
-    }
+    const ADJOINING_SPELLINGS = ADJOINING_VOCAB.map((word) => ({
+      word,
+      skeleton: adjoiningOcrSkeleton(word)
+    }));
 
+    // One swapped or letter/digit-confused character is an OCR slip ("LET",
+    // "L0T", "B1OCK"). Corrections keep the word length, which leaves owner
+    // names like RIVERA and lot numbers such as 105 alone.
     function correctAdjoiningToken(token) {
       const upper = String(token || "").toUpperCase();
-      if (ADJOINING_VOCAB.includes(upper)) return upper;
       const letters = (upper.match(/[A-Z]/g) || []).length;
-      const digits = (upper.match(/[0-9]/g) || []).length;
-      if (upper.length < 3) return upper;
-      // Bare numbers are lot or plan numbers, never words to rewrite.
-      if (letters === 0) return upper;
+      if (upper.length < 3 || letters < 2) return upper;
       const skeleton = adjoiningOcrSkeleton(upper);
-      // Letter/digit confusions (L0T, 1OT, B1OCK) hit an exact skeleton.
-      const exact = ADJOINING_VOCAB.find((word) => adjoiningOcrSkeleton(word) === skeleton);
-      if (exact) return exact;
-      // Mixed letter-and-digit tokens are codes such as PSD-12345; leave them.
-      if (digits > 0) return upper;
       let best = "";
-      let bestDistance = Infinity;
+      let bestDistance = 2;
       let ties = 0;
-      for (const word of ADJOINING_VOCAB) {
-        if (word.length < 3) continue;
-        if (Math.abs(word.length - upper.length) > 2) continue;
-        const distance = adjoiningWordDistance(skeleton, adjoiningOcrSkeleton(word));
+      for (const entry of ADJOINING_SPELLINGS) {
+        if (entry.skeleton.length !== skeleton.length) continue;
+        let distance = 0;
+        for (let i = 0; i < skeleton.length; i += 1) {
+          if (skeleton[i] !== entry.skeleton[i]) distance += 1;
+        }
         if (distance < bestDistance) {
           bestDistance = distance;
-          best = word;
+          best = entry.word;
           ties = 1;
         } else if (distance === bestDistance) {
           ties += 1;
         }
       }
-      const limit = upper.length <= 4 ? 1 : 2;
-      if (!best || ties > 1 || bestDistance > limit) return upper;
-      // "RIVERA" is a name, not a mistyped "RIVER": a trailing vowel added to a
-      // known word is left alone so adjoining owner names survive the cleanup.
-      if (upper.startsWith(best) && /^[AEIOU]+$/.test(upper.slice(best.length))) return upper;
-      return best;
+      return bestDistance <= 1 && ties === 1 ? best : upper;
     }
 
     function correctAdjoiningWords(text) {
@@ -1802,7 +1776,6 @@
 
     function cleanAdjoiningName(rawSegment) {
       const planRefPattern = /\b(?:LRA\s+)?(?:PCS|PSD|PSU|PSA|PLS|CAD|LRC)\s*[-\u2013\u2014]?\s*[A-Z0-9]+(?:[-/][A-Z0-9]+)*/gi;
-      const roadPattern = /\bROAD(?:\s+LOT\s+[A-Z0-9-]+)?(?:\s+BLOCK\s+[A-Z0-9-]+)?\b/gi;
       const text = String(rawSegment || "")
         .replace(/\(\s*(road(?:\s+lot(?:\s+[A-Z0-9-]+)?)?)\s*\)/gi, " $1 ")
         // Keep reference codes printed in parentheses, e.g. (LRA) on a plan number.
@@ -1820,16 +1793,26 @@
         .replace(/[,;]+/g, " ")
         .replace(/\s+/g, " ")
         .trim();
-      const roadNames = withoutPlanRefs.match(roadPattern) || [];
-      const lotName = withoutPlanRefs
+      const orderedPlanRefs = planRefs.map((ref) => ref.replace(/\s*[-–—]\s*/g, "-"));
+      const planPhrasePattern = /\b(?:OF\s+THE\s+)?(?:SUBDIVISION\s+PLAN|SUBDIVISION|PLAN(?:\s+\d[A-Z0-9-]*)?)\b/gi;
+      const roadPattern = /\bROAD(?:\s+(?:LOT|BLOCK)\s+[A-Z0-9-]+)?\b/gi;
+
+      // Canonical order: lot name, then road, then the subdivision plan.
+      const planPhrases = withoutPlanRefs.match(planPhrasePattern) || [];
+      const withoutPlanText = withoutPlanRefs
+        .replace(planPhrasePattern, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+      const roadNames = withoutPlanText.match(roadPattern) || [];
+      const lotName = withoutPlanText
         .replace(roadPattern, " ")
         .replace(/\s+/g, " ")
         .trim();
-      const orderedPlanRefs = planRefs.map((ref) => ref.replace(/\s*[-\u2013\u2014]\s*/g, "-"));
 
       const combined = [
         correctAdjoiningWords(lotName),
         ...roadNames.map((name) => correctAdjoiningWords(name)),
+        ...planPhrases.map((phrase) => correctAdjoiningWords(phrase)),
         ...orderedPlanRefs
       ].filter(Boolean).join(" ");
       return combined.length > 54 ? combined.slice(0, 51).trimEnd() + "..." : combined;
