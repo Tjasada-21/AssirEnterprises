@@ -418,6 +418,43 @@
     }
     .leg-map-table .source-confidence { color: var(--muted); font-size: 0.72rem; }
     .leg-map-table input[type="text"] { min-width: 180px; min-height: 36px; padding: 6px 9px; }
+
+    .diagnostics {
+      display: grid;
+      gap: 5px;
+      margin-top: 14px;
+      padding: 13px 15px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: rgba(8, 16, 29, 0.42);
+      color: #c3d0e3;
+      font-size: 0.81rem;
+      line-height: 1.6;
+    }
+    .diagnostics:empty { display: none; }
+    .diagnostics strong { color: #e6f2ff; }
+    .diagnostics .diag-good { color: var(--accent); }
+    .diagnostics .diag-bad { color: var(--warning); }
+
+    .layer-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; }
+    .layer-row { display: grid; grid-template-columns: minmax(0, 1fr) 64px; gap: 6px; align-items: end; }
+    .layer-row span {
+      grid-column: 1 / -1;
+      color: var(--muted);
+      font-size: 0.7rem;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+    }
+    .layer-row input { min-height: 36px; padding: 6px 8px; font-size: 0.78rem; }
+
+    .quick-fix { display: flex; flex-wrap: wrap; gap: 5px; }
+    .quick-fix button { min-height: 28px; padding: 3px 7px; border-radius: 7px; font-size: 0.7rem; }
+
+    .lot-picker-row { display: none; align-items: center; gap: 10px; margin: 0 0 12px; }
+    .lot-picker-row.visible { display: flex; }
+    .lot-picker-row select { max-width: 460px; }
+    .lot-picker-row .field-label { margin: 0; white-space: nowrap; }
     .warn {
       margin-top: 12px;
       padding: 12px 14px;
@@ -584,11 +621,7 @@
           <span class="helper">Image scans use local Deep Read on the full page by default. PDFs are scanned page by page.</span>
         </div>
        
-      </div>
-      <div class="processing-note">
-        <strong>Local scanner startup</strong>
-        <span>Run <code>py -3.11 scan_title.py --serve</code> from the project folder (port 8765). Crop images tightly around the title or traverse text for faster, clearer Deep Read results.</span>
-      </div>
+      </div>  
       <span id="ocrStatus" class="scan-status" role="status" aria-live="polite"></span>
 
       <section id="cropPanel" aria-label="Crop image before scanning">
@@ -618,6 +651,10 @@
       <div class="editor-toolbar">
         <span class="helper">Scanned text appears here. You can also paste a description directly.</span>
         <button type="button" class="secondary" onclick="applySmartCleanupToTextarea()">Smart-Heal OCR Typos</button>
+      </div>
+      <div class="lot-picker-row" id="lotPickerRow">
+        <label class="field-label" for="lotPicker">Detected lots / pages</label>
+        <select id="lotPicker"></select>
       </div>
       <textarea id="titleText" aria-label="Technical description and scanned text">
 </textarea>
@@ -670,9 +707,28 @@
                 <option value="1000">1:1000</option>
               </select>
             </label>
+            <label class="field">Layer preset
+              <select id="layerPreset" onchange="applyLayerPreset(this.value)">
+                <option value="standard">Standard survey</option>
+                <option value="monochrome">Monochrome print</option>
+                <option value="topographic">Topographic</option>
+                <option value="custom">Custom</option>
+              </select>
+            </label>
+            <label class="field">Text style
+              <input type="text" id="textStyle" value="STANDARD" onchange="rebuildFromTable()" title="The text style must already exist in the drawing; STANDARD always does." />
+            </label>
             <label class="check-option"><input type="checkbox" id="createLayers" checked onchange="rebuildFromTable()" /> Survey &amp; annotation layers</label>
             <label class="check-option"><input type="checkbox" id="showLegAnnotations" onchange="rebuildFromTable()" /> Bearing and distance labels on boundary legs</label>
+            <label class="check-option"><input type="checkbox" id="showTieLine" onchange="rebuildFromTable()" /> Tie line from BLLM / monument to Point 1</label>
+            <label class="check-option"><input type="checkbox" id="showTitleBlock" checked onchange="rebuildFromTable()" /> Title block / lot summary table</label>
           </div>
+          <details class="advanced-settings">
+            <summary>Layer names and colours</summary>
+            <div class="advanced-content">
+              <div id="layerSettings" class="layer-grid"></div>
+            </div>
+          </details>
         </div>
       </details>
     </section>
@@ -689,6 +745,10 @@
         <button class="primary" onclick="processTitle(true)">Parse title &amp; map legs</button>
         <button class="secondary" onclick="rebuildFromTable()">Update preview &amp; .SCR</button>
         <button class="download" onclick="downloadScr()">Download .SCR file</button>
+        <button class="download" onclick="downloadDxf()">Download .DXF file</button>
+        <button class="secondary" onclick="saveSession()">Save session</button>
+        <button class="secondary" onclick="loadSessionFile()">Load session</button>
+        <input type="file" id="sessionFileInput" accept=".json,application/json" hidden onchange="loadSessionFromInput(this)" />
       </div>
 
       <div class="results-overview">
@@ -711,6 +771,7 @@
               <th style="width: 140px;">Bearing</th>
               <th style="width: 100px;">Distance</th>
               <th style="width: 130px;">Source line</th>
+              <th style="width: 130px;">Quick fix</th>
               <th>Mapped adjoining lot / feature</th>
             </tr>
           </thead>
@@ -718,6 +779,7 @@
         </table>
       </div>
       <div id="warningsBox" class="warn" role="status" aria-live="polite"></div>
+      <div id="closureDiagnostics" class="diagnostics" aria-live="polite"></div>
 
       <div class="output-grid">
         <section class="output-card" aria-labelledby="previewHeading">
@@ -782,6 +844,181 @@
     let previewViewState = { zoom: 1, panX: 0, panY: 0 };
     let previewRenderState = null;
     let previewPanState = null;
+    let lotTexts = [];
+    let activeLotIndex = 0;
+    let switchingLot = false;
+
+    const LAYER_DEFAULTS = {
+      boundary: { name: "LOT_BOUNDARY", color: "7" },
+      points: { name: "LOT_POINTS", color: "3" },
+      adjoining: { name: "LOT_ADJOINING", color: "2" },
+      info: { name: "LOT_INFO", color: "7" },
+      measure: { name: "LOT_MEASUREMENTS", color: "4" },
+      tie: { name: "LOT_TIE", color: "8" },
+      title: { name: "LOT_TITLEBLOCK", color: "7" },
+      north: { name: "LOT_NORTH", color: "1" }
+    };
+    const LAYER_PRESETS = {
+      standard: {
+        boundary: { name: "LOT_BOUNDARY", color: "7" },
+        points: { name: "LOT_POINTS", color: "3" },
+        adjoining: { name: "LOT_ADJOINING", color: "2" },
+        info: { name: "LOT_INFO", color: "7" },
+        measure: { name: "LOT_MEASUREMENTS", color: "4" },
+        tie: { name: "LOT_TIE", color: "8" },
+        title: { name: "LOT_TITLEBLOCK", color: "7" },
+        north: { name: "LOT_NORTH", color: "1" }
+      },
+      monochrome: {
+        boundary: { name: "LOT_BOUNDARY", color: "7" },
+        points: { name: "LOT_POINTS", color: "7" },
+        adjoining: { name: "LOT_ADJOINING", color: "7" },
+        info: { name: "LOT_INFO", color: "7" },
+        measure: { name: "LOT_MEASUREMENTS", color: "7" },
+        tie: { name: "LOT_TIE", color: "7" },
+        title: { name: "LOT_TITLEBLOCK", color: "7" },
+        north: { name: "LOT_NORTH", color: "7" }
+      },
+      topographic: {
+        boundary: { name: "SURV_BOUNDARY", color: "1" },
+        points: { name: "SURV_POINTS", color: "3" },
+        adjoining: { name: "SURV_ADJOINING", color: "2" },
+        info: { name: "SURV_INFO", color: "7" },
+        measure: { name: "SURV_MEASUREMENTS", color: "4" },
+        tie: { name: "SURV_TIE", color: "8" },
+        title: { name: "SURV_TITLEBLOCK", color: "7" },
+        north: { name: "SURV_NORTH", color: "1" }
+      }
+    };
+    let layerConfig = JSON.parse(JSON.stringify(LAYER_PRESETS.standard));
+
+    function layerName(key) {
+      return (layerConfig[key] && layerConfig[key].name) || LAYER_DEFAULTS[key].name;
+    }
+
+    function layerColor(key) {
+      return String((layerConfig[key] && layerConfig[key].color) || LAYER_DEFAULTS[key].color);
+    }
+
+    function buildLayerSettings() {
+      const grid = document.getElementById("layerSettings");
+      if (!grid) return;
+      const labels = {
+        boundary: "Boundary",
+        points: "Point markers",
+        adjoining: "Adjoining labels",
+        info: "Lot text",
+        measure: "Bearing & distance",
+        tie: "Tie line / BLLM",
+        title: "Title block",
+        north: "North arrow"
+      };
+      grid.innerHTML = "";
+      Object.keys(LAYER_DEFAULTS).forEach((key) => {
+        const row = document.createElement("label");
+        row.className = "layer-row";
+        const caption = document.createElement("span");
+        caption.textContent = labels[key] || key;
+        const name = document.createElement("input");
+        name.type = "text";
+        name.value = layerName(key);
+        name.dataset.layerKey = key;
+        name.dataset.layerField = "name";
+        name.addEventListener("change", syncLayerConfig);
+        const color = document.createElement("input");
+        color.type = "number";
+        color.min = "1";
+        color.max = "255";
+        color.value = layerColor(key);
+        color.title = "AutoCAD colour number (ACI)";
+        color.dataset.layerKey = key;
+        color.dataset.layerField = "color";
+        color.addEventListener("change", syncLayerConfig);
+        row.append(caption, name, color);
+        grid.appendChild(row);
+      });
+    }
+
+    function syncLayerConfig() {
+      document.querySelectorAll("#layerSettings input[data-layer-key]").forEach((input) => {
+        const key = input.dataset.layerKey;
+        if (!layerConfig[key]) layerConfig[key] = { ...LAYER_DEFAULTS[key] };
+        const value = String(input.value || "").trim().toUpperCase().replace(/[^A-Z0-9_$&-]/g, "_") || LAYER_DEFAULTS[key].name;
+        layerConfig[key][input.dataset.layerField] = value;
+      });
+      const preset = document.getElementById("layerPreset");
+      if (preset) preset.value = "custom";
+      if (currentState.legs.length) buildScrAndPreview();
+    }
+
+    function applyLayerPreset(presetKey) {
+      const preset = LAYER_PRESETS[presetKey];
+      if (!preset) return;
+      layerConfig = JSON.parse(JSON.stringify(preset));
+      buildLayerSettings();
+      if (currentState.legs.length) buildScrAndPreview();
+    }
+
+    function splitTitleLots(raw) {
+      const text = String(raw || "");
+      if (!text.trim()) return [];
+      const isHeader = (line) =>
+        /^\s*Lot\s+[A-Z0-9-]+\s*\|/i.test(line) ||
+        /^\s*A\s+parcel\s+of\s+land\b/i.test(line) ||
+        /^-{2,}\s*.+?\s*-{2,}\s*$/.test(line.trim());
+      const lots = [];
+      let current = [];
+      for (const line of text.split(/\r?\n/)) {
+        if (isHeader(line) && current.some((entry) => entry.trim())) {
+          lots.push(current.join("\n"));
+          current = [];
+        }
+        if (!/^-{2,}\s*.+?\s*-{2,}\s*$/.test(line.trim())) current.push(line);
+      }
+      if (current.some((entry) => entry.trim())) lots.push(current.join("\n"));
+      const usable = lots.filter((lot) => /\b(?:thence|beginning)\b/i.test(lot));
+      return usable.length ? usable : [text];
+    }
+
+    function refreshLotPicker(raw) {
+      lotTexts = splitTitleLots(raw);
+      const row = document.getElementById("lotPickerRow");
+      const picker = document.getElementById("lotPicker");
+      if (!row || !picker) return;
+      if (lotTexts.length <= 1) {
+        row.classList.remove("visible");
+        picker.innerHTML = "";
+        delete picker.dataset.signature;
+        activeLotIndex = 0;
+        return;
+      }
+      row.classList.add("visible");
+      const signature = lotTexts.join("\u0001");
+      if (picker.dataset.signature !== signature) {
+        picker.innerHTML = "";
+        lotTexts.forEach((lotText, index) => {
+          const option = document.createElement("option");
+          const heading = lotText.split(/\r?\n/).find((line) => line.trim()) || `Lot ${index + 1}`;
+          option.value = String(index);
+          option.textContent = heading.trim().slice(0, 90);
+          picker.appendChild(option);
+        });
+        picker.dataset.signature = signature;
+      }
+      activeLotIndex = Math.min(activeLotIndex, lotTexts.length - 1);
+      picker.value = String(activeLotIndex);
+    }
+
+    function switchLot(index) {
+      const lotText = lotTexts[index];
+      if (typeof lotText !== "string") return;
+      activeLotIndex = index;
+      switchingLot = true;
+      const textarea = document.getElementById("titleText");
+      textarea.value = lotText;
+      processTitle(true);
+      switchingLot = false;
+    }
 
     function healOcrTitleText(raw) {
       let t = String(raw || "");
@@ -1300,6 +1537,7 @@
       } else {
         textarea.value = combined;
       }
+      refreshLotPicker(textarea.value);
       processTitle(true);
 
       if (!combined) {
@@ -1358,7 +1596,7 @@
       // The scanner's canonical header is "Lot 10-I-3-B | PSD-04-187374 | Rosario, Batangas".
       // Read it first: the first plain "Lot" in the body is often an adjoining lot.
       const headerMatch = text.match(
-        /(?:^|[|;]\s*)Lot\s+([A-Z0-9-]+(?:\s*,\s*(?:Block|Blk\.?)\s*[A-Z0-9-]+)?)\s*\|\s*((?:LRA\s+)?(?:PCS|PSD|CAD|PLS|PSU|FLS)[-\s]?\d{1,4}[-\s]?\d{2,6})\s*\|\s*([^|;]+)/i
+        /(?:^|[|;]\s*)Lot\s+([A-Z0-9-]+(?:\s*,\s*(?:Block|Blk\.?)\s*[A-Z0-9-]+)?)\s*\|\s*((?:LRA\s+)?(?:PCS|PSD|CAD|PLS|PSU|FLS)[-\s]?\d{1,4}(?:[-\s]?\d{1,6})*)\s*\|\s*([^|;]+)/i
       );
 
       const parcelLotMatch = text.match(/ parcel\s+of\s+land\s*\(\s*(Lot\s+[A-Z0-9-]+(?:\s*,\s*Block\s+[A-Z0-9-]+)?)/i);
@@ -1369,7 +1607,7 @@
           ? `Lot ${headerMatch[1]}`
           : (fallbackLotMatch ? fallbackLotMatch[0].trim() : "");
 
-      const planMatch = text.match(/\b((?:PCS|PSD|CAD|PLS|FLS)[-\s]?\d{1,4}[-\s]?\d{2,6})(?![A-Z0-9])/i);
+      const planMatch = text.match(/\b((?:PCS|PSD|CAD|PLS|FLS)[-\s]?\d{1,4}(?:[-\s]?\d{1,6})*)(?![A-Z0-9])/i);
 
       let areaVal = "";
       const areaNumMatch = text.match(/ (?:AREA\s*=?\s*|containing\s+an\s+area\s+of\s+(?:[A-Z\s-]+\()?)(\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?)\s*(?:\)\s*)?(SQ\.?\s*M\.?|SQUARE\s+METERS?|SQM) /i);
@@ -1800,6 +2038,91 @@
       if (event.key === "Escape") closeSourceLineCrop();
     });
 
+    function normalizeAzimuth(azimuth) {
+      return ((azimuth % 360) + 360) % 360;
+    }
+
+    function parseTieLine(raw) {
+      const text = healOcrTitleText(raw).replace(/\s+/g, " ");
+      const sentenceMatch = text.match(
+        /(?:beginning|commencing|starting)\s+at\s+a\s+point\s+marked\s*["'\u201c\u201d]?\s*1\b([^;]{0,260})/i
+      );
+      if (!sentenceMatch) return null;
+      const sentence = sentenceMatch[1];
+      const bearingResult = parseBearingFromClause(sentence);
+      const distanceResult = parseDistanceFromClause(sentence);
+      if (!bearingResult || !bearingResult.bearing || !distanceResult) return null;
+      const fromMatch = sentence.match(/\bfrom\s+(.+)$/i);
+      let monument = "";
+      if (fromMatch) {
+        monument = fromMatch[1]
+          .replace(/\b(?:thence|bounded|bound|beginning|containing)\b[\s\S]*$/i, "")
+          .replace(/[\s,;.]+$/, "")
+          .trim();
+        monument = monument
+          .replace(/\b(bllm|bbm|mbm|prs)\b/gi, (m) => m.toUpperCase())
+          .replace(/\b(municipality|barangay|city|province|poblacion)\b/gi, (m) =>
+            m.charAt(0).toUpperCase() + m.slice(1).toLowerCase());
+      }
+      return {
+        bearing: bearingResult.bearing,
+        dist: Number(distanceResult.value),
+        monument: monument || "BLLM / MONUMENT"
+      };
+    }
+
+    function parseCurveFromClause(clause) {
+      const radiusMatch = clause.match(/\(?\s*\bR\s*=\s*(\d{1,4}(?:\.\d+)?)/i) ||
+        clause.match(/\bradius\s*(?:of|=)?\s*(\d{1,4}(?:\.\d+)?)\s*(?:m\b|meters?|metres?)/i);
+      const angleMatch = clause.match(/\b(?:central|delta|included|deflection)\s*angle\s*(?:of|=)?\s*(\d{1,3}(?:\.\d+)?)\s*(?:deg|\u00b0|degrees?)?/i);
+      if (!radiusMatch || !angleMatch) return null;
+      const radius = Number(radiusMatch[1]);
+      const angle = Number(angleMatch[1]);
+      if (!Number.isFinite(radius) || radius <= 0) return null;
+      if (!Number.isFinite(angle) || angle <= 0 || angle > 180) return null;
+      const directionMatch = clause.match(/\bcurve\s+to\s+the\s+(left|right)\b/i) ||
+        clause.match(/\b(?:to\s+the|turning)\s+(left|right)\b/i);
+      return {
+        radius,
+        angle,
+        direction: directionMatch && /left/i.test(directionMatch[1]) ? "left" : "right"
+      };
+    }
+
+    function expandCurveLegs(legs, warnings) {
+      const expanded = [];
+      for (const leg of legs) {
+        if (!leg.curve) {
+          expanded.push(leg);
+          continue;
+        }
+        const { radius, angle, direction } = leg.curve;
+        const steps = Math.max(4, Math.min(24, Math.ceil(angle / 5)));
+        const stepAngle = angle / steps;
+        const chordLength = 2 * radius * Math.sin((stepAngle * Math.PI) / 360);
+        const startAzimuth = toAzimuthDeg(leg.ns, leg.deg, leg.min, leg.sec, leg.ew);
+        const sign = direction === "left" ? -1 : 1;
+        for (let i = 0; i < steps; i++) {
+          const chordAzimuth = startAzimuth + sign * ((i + 0.5) * stepAngle);
+          const chordBearing = bearingFromAzimuth(normalizeAzimuth(chordAzimuth));
+          expanded.push({
+            ...leg,
+            ...chordBearing,
+            dist: Number(chordLength.toFixed(2)),
+            sourceDistance: Number(chordLength.toFixed(2)),
+            returnsToStart: Boolean(leg.returnsToStart && i === steps - 1),
+            targetPoint: i === steps - 1 ? leg.targetPoint : null,
+            curveChord: true,
+            curveGroup: leg.curveGroup
+          });
+        }
+        warnings.push(
+          `Curved boundary at Leg ${leg.curveGroup + 1} (R=${radius} m, central angle ${angle} deg.) plotted as ${steps} chords.`
+        );
+      }
+      return expanded;
+    }
+
     function parseLandTitle(raw) {
       const normalizedFull = healOcrTitleText(raw)
         .replace(/\r\n?/g, "\n")
@@ -1835,6 +2158,29 @@
         }
         let distanceResult = parseDistanceFromClause(clause);
         let bearingResult = parseBearingFromClause(clause);
+        const curve = parseCurveFromClause(clause);
+        if (curve) {
+          if ((!bearingResult || !bearingResult.bearing) && legs.length) {
+            const previous = legs[legs.length - 1];
+            bearingResult = {
+              bearing: {
+                ns: previous.ns,
+                deg: previous.deg,
+                min: previous.min,
+                sec: previous.sec,
+                ew: previous.ew,
+                cad: previous.cad
+              },
+              warning: "Curve has no stated tangent bearing; continued the previous leg's bearing."
+            };
+          }
+          if (!distanceResult) {
+            distanceResult = {
+              value: 2 * curve.radius * Math.sin((curve.angle * Math.PI) / 360),
+              raw: "curve chord"
+            };
+          }
+        }
         if (
           idx + 1 < clauses.length &&
           !/^(?:thence|then|thereafter|next|finally|lastly)\b/i.test(clauses[idx + 1]) &&
@@ -1888,7 +2234,9 @@
           sourceDistance: dist,
           inlineAdjoining,
           returnsToStart: closesToStart,
-          targetPoint
+          targetPoint,
+          curve,
+          curveGroup: legs.length
         });
         if (
           closesToStart &&
@@ -1906,7 +2254,7 @@
         }
       }
 
-      return { legs, warnings };
+      return { legs: expandCurveLegs(legs, warnings), warnings };
     }
 
     function computeTraverseDelta(legs) {
@@ -1966,6 +2314,13 @@
       return warnings;
     }
 
+    function parseStatedArea(areaLabel) {
+      const match = String(areaLabel || "").replace(/,/g, "").match(/\d+(?:\.\d+)?/);
+      if (!match) return null;
+      const area = Number(match[0]);
+      return Number.isFinite(area) && area > 0 ? area : null;
+    }
+
     function extractSuspectLegIndices(notes) {
       const indices = new Set();
       for (const note of notes) {
@@ -1973,13 +2328,6 @@
         if (match) indices.add(Number(match[1]) - 1);
       }
       return [...indices];
-    }
-
-    function parseStatedArea(areaLabel) {
-      const match = String(areaLabel || "").replace(/,/g, "").match(/\d+(?:\.\d+)?/);
-      if (!match) return null;
-      const area = Number(match[0]);
-      return Number.isFinite(area) && area > 0 ? area : null;
     }
 
     function autoRepairLegsForClosure(legs, threshold) {
@@ -2115,6 +2463,39 @@
       }
 
       return { legs: workingLegs, error: current.err, notes };
+    }
+
+    function renderClosureDiagnostics(sourceLegs, plottedLegs) {
+      const box = document.getElementById("closureDiagnostics");
+      if (!box) return;
+      if (!sourceLegs || sourceLegs.length < 2) {
+        box.textContent = "";
+        return;
+      }
+      const source = computeTraverseDelta(sourceLegs);
+      const plotted = computeTraverseDelta(plottedLegs && plottedLegs.length ? plottedLegs : sourceLegs);
+      const perimeter = sourceLegs.reduce((sum, leg) => sum + leg.dist, 0);
+      const tolerance = Math.max(0.05, perimeter * 0.005);
+      const ratio = source.err > 1e-6 ? Math.round(perimeter / source.err) : 0;
+      const plottedRatio = plotted.err > 1e-6 ? Math.round(perimeter / plotted.err) : 0;
+      const area = computeTraverseArea(plottedLegs && plottedLegs.length ? plottedLegs : sourceLegs);
+      const areaField = document.getElementById("areaInput");
+      const statedArea = parseStatedArea(areaField ? areaField.value : "");
+      const areaPercent = statedArea ? (Math.abs(area - statedArea) / statedArea) * 100 : null;
+      const areaFlag = areaPercent !== null && areaPercent > 5;
+      const areaText = statedArea
+        ? `Area: plotted ${area.toFixed(2)} sq. m., stated ${statedArea} sq. m. (${areaPercent.toFixed(2)}% off - ${areaFlag ? "needs review" : "within 5%"})`
+        : `Area: plotted ${area.toFixed(2)} sq. m. (no stated area to compare)`;
+      const rows = [
+        [`&#931; latitude (northings) ${source.dy >= 0 ? "+" : ""}${source.dy.toFixed(3)} m &nbsp;|&nbsp; &#931; departure (eastings) ${source.dx >= 0 ? "+" : ""}${source.dx.toFixed(3)} m`, false],
+        [`Source traverse closure ${source.err.toFixed(3)} m over ${perimeter.toFixed(2)} m perimeter &nbsp;|&nbsp; relative precision 1:${ratio ? ratio.toLocaleString() : "-"} &nbsp;|&nbsp; review threshold ${tolerance.toFixed(3)} m`, source.err > tolerance],
+        [`Plotted closure ${plotted.err.toFixed(3)} m &nbsp;|&nbsp; precision 1:${plottedRatio ? plottedRatio.toLocaleString() : "-"}`, plotted.err > tolerance],
+        [areaText, areaFlag]
+      ];
+      box.innerHTML = [
+        "<strong>Traverse diagnostics</strong>",
+        ...rows.map((row) => `<div class="${row[1] ? "diag-bad" : "diag-good"}">${row[0]}</div>`)
+      ].join("");
     }
 
     function directionVectorFromCompass(dirStr) {
@@ -2389,6 +2770,7 @@
         }
       }
       currentState.validationWarnings = warnings;
+      renderClosureDiagnostics(legs, legs);
       document.getElementById("closureInfo").textContent =
         `${legs.length} legs | Current closure: ${closure.toFixed(3)} m | Computed area: ${area.toFixed(2)} sq. m.`;
       document.getElementById("extractedMeta").textContent =
@@ -2461,6 +2843,24 @@
         });
         tdDist.appendChild(distanceInput);
 
+        const tdFix = document.createElement("td");
+        const fixWrap = document.createElement("div");
+        fixWrap.className = "quick-fix";
+        const addFix = (label, title, handler) => {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "secondary";
+          button.textContent = label;
+          button.title = title;
+          button.addEventListener("click", handler);
+          fixWrap.appendChild(button);
+        };
+        addFix("N/S", "Flip the north/south quadrant of this bearing", () => flipLegQuadrant(i, "ns"));
+        addFix("E/W", "Flip the east/west quadrant of this bearing", () => flipLegQuadrant(i, "ew"));
+        addFix("\u00d710", "Multiply this distance by 10 (misplaced decimal point)", () => scaleLegDistance(i, 10));
+        addFix("\u00f710", "Divide this distance by 10 (misplaced decimal point)", () => scaleLegDistance(i, 0.1));
+        tdFix.appendChild(fixWrap);
+
         const tdSource = document.createElement("td");
         if (sourceMatch) {
           const sourceReview = document.createElement("div");
@@ -2517,15 +2917,16 @@
         tr.appendChild(tdBearing);
         tr.appendChild(tdDist);
         tr.appendChild(tdSource);
+        tr.appendChild(tdFix);
         tr.appendChild(tdAdj);
         tbody.appendChild(tr);
       });
     }
 
-    function drawPreview(vertices, labels, scaleText = "1:100") {
+    function drawPreview(vertices, labels, scaleText = "1:100", tie = null) {
       const canvas = document.getElementById("previewCanvas");
       const ctx = canvas.getContext("2d");
-      previewRenderState = { vertices, labels, scaleText };
+      previewRenderState = { vertices, labels, scaleText, tie };
       ctx.clearRect(0, 0, canvas.width, canvas.height);
 
       if (!vertices || vertices.length < 2) return;
@@ -2545,6 +2946,12 @@
           if (c.y < minY) minY = c.y;
           if (c.y > maxY) maxY = c.y;
         }
+      }
+      if (tie) {
+        minX = Math.min(minX, tie.x1, tie.x2);
+        maxX = Math.max(maxX, tie.x1, tie.x2);
+        minY = Math.min(minY, tie.y1, tie.y2);
+        maxY = Math.max(maxY, tie.y1, tie.y2);
       }
 
       const pad = 36;
@@ -2570,6 +2977,30 @@
       });
       ctx.closePath();
       ctx.stroke();
+
+      if (tie) {
+        const a = toPx(tie.x1, tie.y1);
+        const b = toPx(tie.x2, tie.y2);
+        ctx.save();
+        ctx.strokeStyle = "#94a3b8";
+        ctx.lineWidth = 1.4;
+        ctx.setLineDash([6, 5]);
+        ctx.beginPath();
+        ctx.moveTo(a.px, a.py);
+        ctx.lineTo(b.px, b.py);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = "#cbd5e1";
+        ctx.beginPath();
+        ctx.arc(a.px, a.py, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+        if (tie.label) {
+          ctx.font = "10px Consolas, monospace";
+          ctx.textAlign = "center";
+          ctx.fillText(tie.label, a.px, a.py - 8);
+        }
+        ctx.restore();
+      }
 
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
@@ -2601,7 +3032,8 @@
       drawPreview(
         previewRenderState.vertices,
         previewRenderState.labels,
-        previewRenderState.scaleText
+        previewRenderState.scaleText,
+        previewRenderState.tie
       );
     }
 
@@ -2686,6 +3118,8 @@
       const planRef = document.getElementById("planRefInput").value.trim();
       const areaLabel = document.getElementById("areaInput").value.trim();
 
+      const tie = parseTieLine(raw);
+
       const parsed = parseLandTitle(raw);
       let legs = parsed.legs;
       const warnings = [...parsed.warnings];
@@ -2699,6 +3133,7 @@
         document.getElementById("legMappingBody").innerHTML = "";
         document.getElementById("scrOutput").textContent = "";
         document.getElementById("closureInfo").textContent = "0 legs";
+        renderClosureDiagnostics([], []);
         drawPreview([], []);
         return;
       }
@@ -2755,6 +3190,7 @@
       }
 
       warningsBox.textContent = warnings.join("\n");
+      renderClosureDiagnostics(parsed.legs, legs);
       document.getElementById("closureInfo").textContent =
         `${legs.length} legs | Source closure: ${initialClosure.toFixed(3)} m | Plotted closure: ${activeClosureError.toFixed(3)} m | Computed area: ${sourceArea.toFixed(2)} sq. m.`;
 
@@ -2800,10 +3236,13 @@
         : legs.map((_, idx) => currentState.legAdjoining[idx] || "");
 
       currentState = {
+        ...currentState,
         legs,
         vertices,
         edgeNormals,
         legAdjoining,
+        meta: autoMeta,
+        tie,
         validationWarnings: warnings.slice()
       };
 
@@ -2879,6 +3318,16 @@
       const scaleText = `1:${scaleDenominator}`;
       const createLayers = document.getElementById("createLayers").checked;
       const showLegAnnotations = document.getElementById("showLegAnnotations").checked;
+      const showTieLine = document.getElementById("showTieLine")
+        ? document.getElementById("showTieLine").checked
+        : false;
+      const showTitleBlock = document.getElementById("showTitleBlock")
+        ? document.getElementById("showTitleBlock").checked
+        : true;
+      const textStyle = document.getElementById("textStyle")
+        ? document.getElementById("textStyle").value.trim()
+        : "";
+      const tie = currentState.tie || null;
 
       const lotTitle = document.getElementById("lotTitleInput").value.trim() || "LOT_1";
       const planRef = document.getElementById("planRefInput").value.trim();
@@ -3267,21 +3716,24 @@
       }
 
       const scr = ["_OSMODE", "0"];
+      if (textStyle && textStyle.toUpperCase() !== "STANDARD") {
+        scr.push("TEXTSTYLE", textStyle);
+      }
       const finalLegReturnsToStart = legs[legs.length - 1].returnsToStart;
       const plottedLegs = finalLegReturnsToStart ? legs.slice(0, -1) : legs;
       const plotVertices = finalLegReturnsToStart ? vertices.slice(0, -1) : vertices;
 
       if (createLayers) {
-        scr.push(
-          "-LAYER", "N", "LOT_BOUNDARY", "C", "7", "LOT_BOUNDARY", "",
-          "-LAYER", "N", "LOT_POINTS", "C", "3", "LOT_POINTS", "",
-          "-LAYER", "N", "LOT_ADJOINING", "C", "2", "LOT_ADJOINING", "",
-          "-LAYER", "N", "LOT_INFO", "C", "7", "LOT_INFO", "",
-          "-LAYER", "S", "LOT_BOUNDARY", ""
-        );
-        if (showLegAnnotations) {
-          scr.push("-LAYER", "N", "LOT_MEASUREMENTS", "C", "4", "LOT_MEASUREMENTS", "");
+        const layerKeys = Object.keys(LAYER_DEFAULTS).filter((key) => {
+          if (key === "measure" && !showLegAnnotations) return false;
+          if (key === "tie" && !showTieLine) return false;
+          if (key === "title" && !showTitleBlock) return false;
+          return true;
+        });
+        for (const key of layerKeys) {
+          scr.push("-LAYER", "N", layerName(key), "C", layerColor(key), layerName(key), "");
         }
+        scr.push("-LAYER", "S", layerName("boundary"), "");
       }
 
       scr.push("_PLINE", `${fmt(startX)},${fmt(startY)}`);
@@ -3293,11 +3745,11 @@
       const previewLabels = [];
       for (const lbl of candidates) {
         if (createLayers) {
-          let labelLayer = "LOT_INFO";
-          if (lbl.isPoint) labelLayer = "LOT_POINTS";
-          else if (lbl.isAdjoining) labelLayer = "LOT_ADJOINING";
-          else if (lbl.isLegAnnotation) labelLayer = "LOT_MEASUREMENTS";
-          scr.push("-LAYER", "S", labelLayer, "");
+          let labelKey = "info";
+          if (lbl.isPoint) labelKey = "points";
+          else if (lbl.isAdjoining) labelKey = "adjoining";
+          else if (lbl.isLegAnnotation) labelKey = "measure";
+          scr.push("-LAYER", "S", layerName(labelKey), "");
         }
         if (lbl.colorCode) {
           scr.push("_COLOR", lbl.colorCode);
@@ -3326,9 +3778,153 @@
         });
       }
 
+      const drawing = {
+        vertices: plotVertices,
+        closed: !finalLegReturnsToStart,
+        labels: candidates.map((lbl) => ({
+          x: lbl.x,
+          y: lbl.y,
+          height: lbl.height,
+          angle: lbl.angle,
+          text: lbl.text,
+          isPoint: !!lbl.isPoint,
+          isAdjoining: !!lbl.isAdjoining,
+          isLegAnnotation: !!lbl.isLegAnnotation
+        })),
+        tieSegments: [],
+        titleSegments: [],
+        titleTexts: []
+      };
+
+      let tiePreview = null;
+      if (showTieLine && tie && Number.isFinite(tie.dist) && tie.dist > 0) {
+        const startPt = vertices[0];
+        const azRad =
+          (toAzimuthDeg(tie.bearing.ns, tie.bearing.deg, tie.bearing.min, tie.bearing.sec, tie.bearing.ew) *
+            Math.PI) /
+          180;
+        const monument = {
+          x: startPt.x - tie.dist * Math.sin(azRad),
+          y: startPt.y - tie.dist * Math.cos(azRad)
+        };
+        const dashCount = 26;
+        const stepX = (startPt.x - monument.x) / dashCount;
+        const stepY = (startPt.y - monument.y) / dashCount;
+
+        if (createLayers) scr.push("-LAYER", "S", layerName("tie"), "");
+        scr.push("_COLOR", layerColor("tie"));
+        for (let dash = 0; dash < dashCount; dash += 2) {
+          const a = { x: monument.x + stepX * dash, y: monument.y + stepY * dash };
+          const b = {
+            x: monument.x + stepX * (dash + 1),
+            y: monument.y + stepY * (dash + 1)
+          };
+          scr.push("_LINE", `${fmt(a.x)},${fmt(a.y)}`, `${fmt(b.x)},${fmt(b.y)}`, "");
+          drawing.tieSegments.push([a, b]);
+        }
+
+        const cross = Math.max(baseHeight * 1.8, 0.6);
+        const crossSegments = [
+          [
+            { x: monument.x - cross, y: monument.y },
+            { x: monument.x + cross, y: monument.y }
+          ],
+          [
+            { x: monument.x, y: monument.y - cross },
+            { x: monument.x, y: monument.y + cross }
+          ]
+        ];
+        for (const seg of crossSegments) {
+          scr.push("_LINE", `${fmt(seg[0].x)},${fmt(seg[0].y)}`, `${fmt(seg[1].x)},${fmt(seg[1].y)}`, "");
+          drawing.tieSegments.push(seg);
+        }
+        scr.push("_COLOR", "ByLayer");
+
+        const tieHeight = Math.max(baseHeight * 0.8, 0.3);
+        const monumentText = String(tie.monument || "")
+          .replace(/\s+/g, " ")
+          .trim() || "BLLM / MONUMENT";
+        const tieLabel = `${tie.bearing.cad} ${tie.dist.toFixed(2)} m`;
+        const midX = (monument.x + startPt.x) / 2;
+        const midY = (monument.y + startPt.y) / 2;
+        if (createLayers) scr.push("-LAYER", "S", layerName("tie"), "");
+        scr.push("_TEXT", "_J", "_MC", `${fmt(monument.x)},${fmt(monument.y - cross * 1.8)}`, `${tieHeight}`, "0", monumentText);
+        scr.push("_TEXT", "_J", "_MC", `${fmt(midX)},${fmt(midY)}`, `${Math.max(baseHeight * 0.7, 0.25)}`, "0", tieLabel);
+        drawing.titleTexts.push(
+          { x: monument.x, y: monument.y - cross * 1.8, height: tieHeight, angle: 0, text: monumentText },
+          { x: midX, y: midY, height: Math.max(baseHeight * 0.7, 0.25), angle: 0, text: tieLabel }
+        );
+        tiePreview = {
+          x1: monument.x,
+          y1: monument.y,
+          x2: startPt.x,
+          y2: startPt.y,
+          label: monumentText
+        };
+      }
+
+      if (showTitleBlock) {
+        const meta = currentState.meta || {};
+        const computedArea = computeTraverseArea(legs);
+        const rows = [
+          ["LOT NO.", lotTitle],
+          ["TCT / OCT NO.", meta.titleNo || "(not stated)"],
+          ["PLAN NO.", planRef || "(not stated)"],
+          ["LOCATION", meta.location || "(not stated)"],
+          ["TECHNICAL AREA", areaLabel || "(not stated)"],
+          ["COMPUTED AREA", `${computedArea.toFixed(2)} SQ.M.`],
+          ["SCALE / UNITS", `${scaleText} / METERS`]
+        ].map(([label, value]) => `${label}  ${value}`);
+        const rowHeight = Math.max(baseHeight * 2.2, 1.6);
+        const blockHeight = rows.length * rowHeight;
+        const blockWidth = Math.max(
+          54,
+          Math.min(150, Math.max(...rows.map((row) => row.length)) * baseHeight * 0.58 + 8)
+        );
+        let blockMaxX = -Infinity;
+        let blockMinY = Infinity;
+        for (const p of plotVertices) {
+          if (p.x > blockMaxX) blockMaxX = p.x;
+          if (p.y < blockMinY) blockMinY = p.y;
+        }
+        for (const lbl of candidates) {
+          for (const corner of getObbCorners(lbl, 1.05)) {
+            if (corner.x > blockMaxX) blockMaxX = corner.x;
+            if (corner.y < blockMinY) blockMinY = corner.y;
+          }
+        }
+        const bx = blockMaxX + offset * 4;
+        const by = blockMinY;
+        const border = [
+          [{ x: bx, y: by }, { x: bx + blockWidth, y: by }],
+          [{ x: bx + blockWidth, y: by }, { x: bx + blockWidth, y: by + blockHeight }],
+          [{ x: bx + blockWidth, y: by + blockHeight }, { x: bx, y: by + blockHeight }],
+          [{ x: bx, y: by + blockHeight }, { x: bx, y: by }]
+        ];
+
+        if (createLayers) scr.push("-LAYER", "S", layerName("title"), "");
+        scr.push("_COLOR", layerColor("title"));
+        for (const seg of border) {
+          scr.push("_LINE", `${fmt(seg[0].x)},${fmt(seg[0].y)}`, `${fmt(seg[1].x)},${fmt(seg[1].y)}`, "");
+          drawing.titleSegments.push(seg);
+        }
+        for (let i = 1; i < rows.length; i++) {
+          const y = by + i * rowHeight;
+          scr.push("_LINE", `${fmt(bx)},${fmt(y)}`, `${fmt(bx + blockWidth)},${fmt(y)}`, "");
+          drawing.titleSegments.push([{ x: bx, y }, { x: bx + blockWidth, y }]);
+        }
+        const textHeight = Math.max(baseHeight * 0.85, 0.3);
+        rows.forEach((row, index) => {
+          const ty = by + blockHeight - (index + 0.5) * rowHeight;
+          scr.push("_TEXT", "_J", "_ML", `${fmt(bx + 2)},${fmt(ty)}`, `${textHeight}`, "0", row);
+          drawing.titleTexts.push({ x: bx + 2, y: ty, height: textHeight, angle: 0, text: row });
+        });
+      }
+
       scr.push("");
       document.getElementById("scrOutput").textContent = scr.join("\n");
-      drawPreview(plotVertices, previewLabels, scaleText);
+      currentState.drawing = drawing;
+      drawPreview(plotVertices, previewLabels, scaleText, tiePreview);
     }
 
     function downloadScr() {
@@ -3360,8 +3956,194 @@
       }
     }
 
+    function flipLegQuadrant(index, field) {
+      const leg = currentState.legs[index];
+      if (!leg) return;
+      if (field === "ns") leg.ns = leg.ns === "N" ? "S" : "N";
+      else leg.ew = leg.ew === "E" ? "W" : "E";
+      leg.cad = formatCadBearing(leg.ns, leg.deg, leg.min, leg.sec, leg.ew);
+      rebuildEditedTraverse();
+    }
+
+    function scaleLegDistance(index, factor) {
+      const leg = currentState.legs[index];
+      if (!leg) return;
+      leg.dist = Number((leg.dist * factor).toFixed(2));
+      if (!(leg.dist > 0)) leg.dist = 0.01;
+      rebuildEditedTraverse();
+    }
+
+    function buildDxf(drawing) {
+      const out = [];
+      const push = (...values) => out.push(...values);
+      const styleName = document.getElementById("textStyle")
+        ? document.getElementById("textStyle").value.trim() || "STANDARD"
+        : "STANDARD";
+
+      push("0", "SECTION", "2", "HEADER", "9", "$ACADVER", "1", "AC1009", "9", "$INSUNITS", "70", "6", "0", "ENDSEC");
+      push("0", "SECTION", "2", "TABLES", "0", "TABLE", "2", "LAYER", "70", String(Object.keys(LAYER_DEFAULTS).length));
+      Object.keys(LAYER_DEFAULTS).forEach((key) => {
+        push("0", "LAYER", "2", layerName(key), "70", "0", "62", layerColor(key), "6", "CONTINUOUS");
+      });
+      push("0", "ENDTAB");
+      push("0", "TABLE", "2", "STYLE", "70", "1");
+      push("0", "STYLE", "2", styleName, "70", "0", "40", "0", "41", "1", "50", "0", "71", "0", "42", "2.5", "3", "txt", "4", "");
+      push("0", "ENDTAB", "0", "ENDSEC");
+      push("0", "SECTION", "2", "ENTITIES");
+
+      push("0", "POLYLINE", "8", layerName("boundary"), "66", "1", "70", drawing.closed ? "1" : "0");
+      drawing.vertices.forEach((vertex) => {
+        push("0", "VERTEX", "8", layerName("boundary"), "10", vertex.x.toFixed(4), "20", vertex.y.toFixed(4), "30", "0");
+      });
+      push("0", "SEQEND");
+
+      const addLine = (a, b, layerKey) => {
+        push(
+          "0", "LINE", "8", layerName(layerKey),
+          "10", a.x.toFixed(4), "20", a.y.toFixed(4), "30", "0",
+          "11", b.x.toFixed(4), "21", b.y.toFixed(4), "31", "0"
+        );
+      };
+      (drawing.tieSegments || []).forEach((segment) => addLine(segment[0], segment[1], "tie"));
+      (drawing.titleSegments || []).forEach((segment) => addLine(segment[0], segment[1], "title"));
+
+      const addText = (item, layerKey, centered) => {
+        push(
+          "0", "TEXT", "8", layerName(layerKey),
+          "10", item.x.toFixed(4), "20", item.y.toFixed(4), "30", "0",
+          "40", Number(item.height).toFixed(3),
+          "1", String(item.text),
+          "50", Number(item.angle || 0).toFixed(2),
+          "7", styleName,
+          "72", centered ? "1" : "0", "73", "2",
+          "11", item.x.toFixed(4), "21", item.y.toFixed(4), "31", "0"
+        );
+      };
+      (drawing.labels || []).forEach((label) => {
+        const key = label.isPoint
+          ? "points"
+          : label.isAdjoining
+            ? "adjoining"
+            : label.isLegAnnotation
+              ? "measure"
+              : "info";
+        addText(label, key, true);
+      });
+      (drawing.titleTexts || []).forEach((item) => addText(item, "title", false));
+
+      push("0", "ENDSEC", "0", "EOF");
+      return out.join("\r\n");
+    }
+
+    function downloadDxf() {
+      const drawing = currentState.drawing;
+      if (!drawing || !drawing.vertices || !drawing.vertices.length) {
+        return alert("Parse a land title first!");
+      }
+      const blob = new Blob([buildDxf(drawing)], { type: "application/dxf" });
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = "land_title_plot.dxf";
+      link.click();
+      URL.revokeObjectURL(link.href);
+    }
+
+    function collectSession() {
+      const read = (id) => {
+        const element = document.getElementById(id);
+        if (!element) return "";
+        return element.type === "checkbox" ? element.checked : element.value;
+      };
+      return {
+        version: 1,
+        savedAt: new Date().toISOString(),
+        rawText: document.getElementById("titleText").value,
+        legs: currentState.legs,
+        legAdjoining: currentState.legAdjoining,
+        fields: {
+          lotTitleInput: read("lotTitleInput"),
+          planRefInput: read("planRefInput"),
+          areaInput: read("areaInput"),
+          startCoord: read("startCoord"),
+          textHeight: read("textHeight"),
+          labelOffset: read("labelOffset"),
+          drawingScale: read("drawingScale"),
+          textStyle: read("textStyle")
+        },
+        options: {
+          autoFixClosure: read("autoFixClosure"),
+          allowClosureOverride: read("allowClosureOverride"),
+          createLayers: read("createLayers"),
+          showLegAnnotations: read("showLegAnnotations"),
+          showTieLine: read("showTieLine"),
+          showTitleBlock: read("showTitleBlock")
+        },
+        layers: layerConfig
+      };
+    }
+
+    function saveSession() {
+      const blob = new Blob([JSON.stringify(collectSession(), null, 2)], { type: "application/json" });
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = "land-title-session.json";
+      link.click();
+      URL.revokeObjectURL(link.href);
+    }
+
+    function loadSessionFile() {
+      const input = document.getElementById("sessionFileInput");
+      if (input) input.click();
+    }
+
+    async function loadSessionFromInput(input) {
+      const file = input.files && input.files[0];
+      if (!file) return;
+      try {
+        const data = JSON.parse(await file.text());
+        const write = (id, value) => {
+          const element = document.getElementById(id);
+          if (!element || value === undefined || value === null) return;
+          if (element.type === "checkbox") element.checked = Boolean(value);
+          else element.value = value;
+        };
+        write("titleText", data.rawText || "");
+        Object.entries(data.options || {}).forEach(([id, value]) => write(id, value));
+        if (data.layers) {
+          layerConfig = data.layers;
+          buildLayerSettings();
+        }
+        refreshLotPicker(document.getElementById("titleText").value);
+        processTitle(true);
+        // Restore the user's own labels after processTitle refreshes them from the text.
+        Object.entries(data.fields || {}).forEach(([id, value]) => write(id, value));
+        buildScrAndPreview();
+        if (Array.isArray(data.legs) && data.legs.length === currentState.legs.length && data.legs.length) {
+          currentState.legs = data.legs.map((leg) => ({ ...leg }));
+          currentState.legAdjoining = Array.isArray(data.legAdjoining)
+            ? data.legAdjoining.slice()
+            : currentState.legAdjoining;
+          rebuildEditedTraverse();
+        }
+        document.getElementById("ocrStatus").textContent = "Session loaded from " + file.name + ".";
+      } catch (error) {
+        document.getElementById("ocrStatus").textContent = "Could not load session: " + error.message;
+      } finally {
+        input.value = "";
+      }
+    }
+
+    buildLayerSettings();
+    document.getElementById("lotPicker").addEventListener("change", (event) => {
+      switchLot(Number(event.target.value));
+    });
+
     let titleUpdateTimer;
     document.getElementById("titleText").addEventListener("input", () => {
+      const pickerRow = document.getElementById("lotPickerRow");
+      if (!switchingLot && pickerRow && !pickerRow.classList.contains("visible")) {
+        refreshLotPicker(document.getElementById("titleText").value);
+      }
       clearTimeout(titleUpdateTimer);
       titleUpdateTimer = setTimeout(() => processTitle(true), 180);
     });
