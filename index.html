@@ -14,7 +14,6 @@
       color-scheme: dark;
       --page: #0a1020;
       --surface: #111a2b;
-      --surface-raised: #172338;
       --surface-soft: #0d1627;
       --border: rgba(148, 163, 184, 0.16);
       --border-strong: rgba(148, 163, 184, 0.28);
@@ -22,7 +21,6 @@
       --muted: #99a9c0;
       --accent: #6ee7d2;
       --accent-deep: #14b8a6;
-      --blue: #7aa7ff;
       --warning: #f5c46b;
       --radius: 18px;
     }
@@ -83,7 +81,7 @@
     }
 
     .hero-copy { max-width: 730px; }
-    .eyebrow, .step-label, .field-label, .note-label {
+    .eyebrow, .field-label {
       display: block;
       margin-bottom: 8px;
       color: var(--accent);
@@ -158,7 +156,7 @@
       grid-template-columns: minmax(0, 1.25fr) minmax(230px, 0.75fr);
       gap: 14px;
     }
-    .upload-zone, .scanner-note {
+    .upload-zone {
       min-width: 0;
       padding: 16px;
       border: 1px solid var(--border);
@@ -182,20 +180,7 @@
       font-weight: 650;
       cursor: pointer;
     }
-    .scanner-note { display: flex; flex-direction: column; justify-content: center; gap: 7px; }
-    .scanner-note .note-label { margin-bottom: 0; }
-    .processing-note {
-      display: grid;
-      gap: 4px;
-      margin-top: 14px;
-      padding: 13px 15px;
-      border: 1px solid rgba(110, 231, 210, 0.18);
-      border-left: 3px solid var(--accent-deep);
-      border-radius: 11px;
-      background: rgba(20, 184, 166, 0.06);
-    }
-    .processing-note strong { color: #bffaf0; font-size: 0.82rem; }
-    .processing-note span { color: var(--muted); font-size: 0.79rem; line-height: 1.5; }
+
     code {
       width: fit-content;
       max-width: 100%;
@@ -255,7 +240,7 @@
     input.short { width: 100%; }
     input[type="checkbox"] { width: 16px; height: 16px; margin: 0 8px 0 0; accent-color: var(--accent-deep); vertical-align: -3px; }
 
-    .editor-options, .check-options {
+    .editor-options {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
@@ -1033,6 +1018,8 @@
       t = t.replace(/#\s*[o0]\.?\s*/gi, "No. ");
       t = t.replace(/\bNo\.(?=\d)/g, "No. ");
       t = t.replace(/\bB[t7]?LM\b/g, "BLLM");
+      t = t.replace(/\b(?:long|a1ong|al0ng)\s+(?:fine|1ine|l1ne)\b/gi, "along line");
+      t = t.replace(/\b(?:a1ong|al0ng)\b/gi, "along");
       t = t.replace(/([EW])\.?[a-z](?![A-Za-z])/g, "$1. ");
       t = t.replace(/\s+([,;:.])/g, "$1");
 
@@ -1175,7 +1162,7 @@
       });
     }
 
-    function finishCrop(blob, mode = "deep-read") {
+    function finishCrop(blob) {
       const resolve = cropState.resolve;
       const bitmap = cropState.bitmap;
       cropState.resolve = null;
@@ -1185,7 +1172,7 @@
       cropPanel.style.display = "none";
       if (bitmap) bitmap.close();
       renderCropCanvas();
-      if (resolve) resolve({ blob, mode });
+      if (resolve) resolve(blob);
     }
 
     function resetCropToFull() {
@@ -1229,16 +1216,12 @@
       try {
         const blob = await buildCroppedBlobFromBitmap(cropState.bitmap, cropState.box);
         statusEl.textContent = "Sending selected crop to the local vision model...";
-        finishCrop(blob, "deep-read");
+        finishCrop(blob);
       } catch (error) {
         statusEl.textContent = "Could not create crop: " + error.message;
       } finally {
         button.disabled = false;
       }
-    }
-
-    function confirmCropAndDeepRead() {
-      return confirmCrop();
     }
 
     cropCanvas.addEventListener("pointerdown", (event) => {
@@ -1323,7 +1306,7 @@
     cropCanvas.addEventListener("pointercancel", stopCropDrag);
     document.getElementById("fullImageButton").addEventListener("click", resetCropToFull);
     document.getElementById("bearingBlockButton").addEventListener("click", presetBearingBlock);
-    document.getElementById("deepReadCropButton").addEventListener("click", confirmCropAndDeepRead);
+    document.getElementById("deepReadCropButton").addEventListener("click", confirmCrop);
     document.getElementById("skipCropButton").addEventListener("click", () => finishCrop(null));
 
     function canvasToJpegBlob(canvas, quality = 0.92) {
@@ -1388,6 +1371,9 @@
       }
       return {
         uploadedBlob: scanBlob,
+        warnings: Array.isArray(data.warnings)
+          ? data.warnings.filter((warning) => typeof warning === "string")
+          : [],
         rawText: typeof data.raw_text === "string"
           ? data.raw_text
           : typeof data.text === "string"
@@ -1464,7 +1450,11 @@
       return data.text.trim();
     }
 
+    // Point and closure problems the OCR service found on the page itself.
+    let scanIntegrityWarnings = [];
+
     async function handleTitleFiles(files, statusEl) {
+      scanIntegrityWarnings = [];
       const chunks = [];
       const scannedSources = [];
       let scannedFileCount = 0;
@@ -1487,6 +1477,7 @@
             if (!context) throw new Error("Could not render PDF page " + pageNumber + ".");
             await page.render({ canvasContext: context, viewport }).promise;
             const pageResult = await scanCanvasViaPython(canvas);
+            scanIntegrityWarnings.push(...(pageResult.warnings || []));
             if (pageResult.lines.length) {
               scannedSources.push({ blob: pageResult.uploadedBlob || pageResult.blob, lines: pageResult.lines });
             }
@@ -1496,23 +1487,12 @@
           }
           scannedFileCount++;
         } else {
-          const selection = await openCropperForImage(file, statusEl);
-          if (!selection || !selection.blob) continue;
-          if (selection.mode === "deep-read") {
-            statusEl.textContent = "Deep-reading the selected area of " + file.name + " with local vision...";
-            const text = await deepReadBlobViaPython(selection.blob);
-            if (text) chunks.push(text);
-            deepReadFileCount++;
-          } else {
-            statusEl.textContent = "Scanning the selected image area of " + file.name + "...";
-            const imageResult = await scanBlobViaPython(selection.blob);
-            if (imageResult.lines.length) {
-              scannedSources.push({ blob: imageResult.uploadedBlob || selection.blob, lines: imageResult.lines });
-            }
-            if (imageResult.rawText.trim()) {
-              chunks.push("--- " + file.name + " ---\n" + imageResult.rawText.trim());
-            }
-          }
+          const blob = await openCropperForImage(file, statusEl);
+          if (!blob) continue;
+          statusEl.textContent = "Deep-reading the selected area of " + file.name + " with local vision...";
+          const text = await deepReadBlobViaPython(blob);
+          if (text) chunks.push(text);
+          deepReadFileCount++;
           scannedFileCount++;
         }
       }
@@ -1599,15 +1579,35 @@
         /(?:^|[|;]\s*)Lot\s+([A-Z0-9-]+(?:\s*,\s*(?:Block|Blk\.?)\s*[A-Z0-9-]+)?)\s*\|\s*((?:LRA\s+)?(?:PCS|PSD|CAD|PLS|PSU|FLS)[-\s]?\d{1,4}(?:[-\s]?\d{1,6})*)\s*\|\s*([^|;]+)/i
       );
 
-      const parcelLotMatch = text.match(/ parcel\s+of\s+land\s*\(\s*(Lot\s+[A-Z0-9-]+(?:\s*,\s*Block\s+[A-Z0-9-]+)?)/i);
-      const fallbackLotMatch = text.match(/(?:^|[\s|(])(?:ROAD\s+LOT|LOT)\s+([A-Z0-9-]+(?:\s*,?\s*(?:BLK\.?|BLOCK)\s*[A-Z0-9-]+)?)/i);
+      // A lot named right after "by" belongs to a neighbour, never to this title.
+      const isAdjoiningReference = (index) =>
+        /\bby\b[^;.]{0,55}$/i.test(text.slice(Math.max(0, index - 60), index));
+      const firstSubjectMatch = (pattern) => {
+        const global = new RegExp(
+          pattern.source,
+          pattern.flags.includes("g") ? pattern.flags : pattern.flags + "g"
+        );
+        let candidate;
+        while ((candidate = global.exec(text)) !== null) {
+          if (!isAdjoiningReference(candidate.index)) return candidate;
+        }
+        return null;
+      };
+      const parcelLotMatch = firstSubjectMatch(
+        / parcel\s+of\s+land\s*\(\s*(Lot\s+[A-Z0-9-]+(?:\s*,\s*Block\s+[A-Z0-9-]+)?)/i
+      );
+      const fallbackLotMatch = firstSubjectMatch(
+        /(?:^|[\s|(])(?:ROAD\s+LOT|LOT)\s+([A-Z0-9-]+(?:\s*,?\s*(?:BLK\.?|BLOCK)\s+[A-Z0-9-]+)?)/i
+      );
       const rawLot = parcelLotMatch
         ? parcelLotMatch[1]
         : headerMatch
           ? `Lot ${headerMatch[1]}`
           : (fallbackLotMatch ? fallbackLotMatch[0].trim() : "");
 
-      const planMatch = text.match(/\b((?:PCS|PSD|CAD|PLS|FLS)[-\s]?\d{1,4}(?:[-\s]?\d{1,6})*)(?![A-Z0-9])/i);
+      const planMatch = firstSubjectMatch(
+        /\b((?:PCS|PSD|CAD|PLS|FLS)[-\s]?\d{1,4}(?:[-\s]?\d{1,6})*)(?![A-Z0-9])/i
+      );
 
       let areaVal = "";
       const areaNumMatch = text.match(/ (?:AREA\s*=?\s*|containing\s+an\s+area\s+of\s+(?:[A-Z\s-]+\()?)(\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?)\s*(?:\)\s*)?(SQ\.?\s*M\.?|SQUARE\s+METERS?|SQM) /i);
@@ -1667,10 +1667,14 @@
     });
 
     function formatCadBearing(ns, deg, min, sec, ew) {
-      const d = Number(deg) || 0;
-      const m = Number(min) || 0;
-      const s = Number(sec) || 0;
-      return `${ns}${d}d${String(Math.floor(m)).padStart(2, "0")}'${s.toFixed(s % 1 === 0 ? 0 : 1).padStart(s % 1 === 0 ? 2 : 4, "0")}"${ew}`;
+      // An adjusted bearing can round to 60", and 60" is not a valid AutoCAD
+      // bearing, so carry seconds into minutes and minutes into degrees.
+      let d = Math.trunc(Number(deg) || 0);
+      let m = Math.trunc(Number(min) || 0);
+      let s = Math.round((Number(sec) || 0) * 10) / 10;
+      if (s >= 60) { s -= 60; m += 1; }
+      if (m >= 60) { m -= 60; d += 1; }
+      return `${ns}${d}d${String(m).padStart(2, "0")}'${s.toFixed(s % 1 === 0 ? 0 : 1).padStart(s % 1 === 0 ? 2 : 4, "0")}"${ew}`;
     }
 
     function toAzimuthDeg(ns, deg, min, sec, ew) {
@@ -2575,7 +2579,7 @@
     // label in the drawing, so every boundary line is annotated.
     const UNSTATED_ADJOINING_LABEL = "ADJOINING LOT";
 
-    function mapAdjoiningLotsToLegs(rawText, legs, edgeNormals) {
+    function mapAdjoiningLotsToLegs(rawText, legs, edgeNormals, notes = []) {
       const mapped = legs.map((l) => cleanAdjoiningName(l.inlineAdjoining || ""));
       const nLegs = legs.length;
       if (!nLegs) return mapped;
@@ -2616,6 +2620,11 @@
               let legIndex = nums[k] - 1;
               let steps = 0;
               while (steps < nLegs && legIndex >= 0 && legIndex < nLegs) {
+                if (mapped[legIndex] && mapped[legIndex] !== adjName) {
+                  notes.push(
+                    `Bounded ${compass} by ${adjName} overrides ${mapped[legIndex]} on boundary line ${legIndex + 1}; check the source.`
+                  );
+                }
                 mapped[legIndex] = adjName;
                 matchedExplicitLine = true;
                 const pointAfter = ((legIndex + 1) % nLegs) + 1;
@@ -2630,17 +2639,27 @@
         if (!matchedExplicitLine && edgeNormals.length === nLegs) {
           const targetVec = directionVectorFromCompass(compass);
           if (targetVec) {
-            let bestIdx = -1;
-            let bestDot = -Infinity;
+            const ranked = [];
             for (let i = 0; i < nLegs; i++) {
-              const dot = edgeNormals[i].nx * targetVec.x + edgeNormals[i].ny * targetVec.y;
-              if (dot > bestDot) {
-                bestDot = dot;
-                bestIdx = i;
-              }
+              ranked.push({
+                index: i,
+                dot: edgeNormals[i].nx * targetVec.x + edgeNormals[i].ny * targetVec.y
+              });
             }
-            if (bestIdx !== -1 && bestDot > 0.25 && !mapped[bestIdx]) {
-              mapped[bestIdx] = adjName;
+            ranked.sort((left, right) => right.dot - left.dot);
+            // A second clause facing the same compass takes the next free
+            // side instead of being dropped without a trace.
+            const free = ranked.find((entry) => entry.dot > 0.25 && !mapped[entry.index]);
+            if (free) {
+              mapped[free.index] = adjName;
+            } else if (ranked.length && ranked[0].dot > 0.25) {
+              notes.push(
+                `Bounded ${compass} by ${adjName} could not be placed: line ${ranked[0].index + 1} already carries ${mapped[ranked[0].index]}. Check which side this clause describes.`
+              );
+            } else {
+              notes.push(
+                `Bounded ${compass} by ${adjName} did not match any side direction; check the boundary clause.`
+              );
             }
           }
         }
@@ -3206,7 +3225,7 @@
 
       const parsed = parseLandTitle(raw);
       let legs = parsed.legs;
-      const warnings = [...parsed.warnings];
+      const warnings = [...parsed.warnings, ...scanIntegrityWarnings];
       const warningsBox = document.getElementById("warningsBox");
 
       if (!legs.length) {
@@ -3315,9 +3334,14 @@
         edgeNormals.push({ nx, ny, dx, dy, len });
       }
 
+      const mappingNotes = [];
       const legAdjoining = autoSyncFields
-        ? mapAdjoiningLotsToLegs(raw, legs, edgeNormals)
+        ? mapAdjoiningLotsToLegs(raw, legs, edgeNormals, mappingNotes)
         : legs.map((_, idx) => currentState.legAdjoining[idx] || "");
+      if (mappingNotes.length) {
+        warnings.push(...mappingNotes);
+        warningsBox.textContent = warnings.join("\n");
+      }
 
       currentState = {
         ...currentState,
@@ -4197,6 +4221,8 @@
 
     let titleUpdateTimer;
     document.getElementById("titleText").addEventListener("input", () => {
+      // A manual edit supersedes the OCR checks for the previous text.
+      scanIntegrityWarnings = [];
       const pickerRow = document.getElementById("lotPickerRow");
       if (!switchingLot && pickerRow && !pickerRow.classList.contains("visible")) {
         refreshLotPicker(document.getElementById("titleText").value);

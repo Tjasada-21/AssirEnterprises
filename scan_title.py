@@ -258,6 +258,9 @@ _PHRASE_REPAIRS = (
     (re.compile(r"\b(?:sltuate|sltuated|situatd)\b", re.IGNORECASE), "situated"),
     (re.compile(r"\blong\s+1ine\b", re.IGNORECASE), "along line"),
     (re.compile(r"\bdalong1inn\b", re.IGNORECASE), "along line"),
+    (re.compile(r"\balong\s+(?:fine|1ine|l1ne|f1ne)\b", re.IGNORECASE), "along line"),
+    (re.compile(r"\ba1ong\s*(?:1ine|line|fine)\b", re.IGNORECASE), "along line"),
+    (re.compile(r"\ba1ong\b", re.IGNORECASE), "along"),
     (re.compile(r"\blin\s+(\d+)\s*by\b", re.IGNORECASE), r"line \1 by"),
     (re.compile(r"\bportion\s+ol\s+lot\b", re.IGNORECASE), "portion of Lot"),
     (
@@ -1034,7 +1037,15 @@ def _repair_leg_directions(
     return candidate
 
 
-def summarize_title_for_plotting(raw_text: str) -> str:
+def _is_adjoining_reference(flat: str, start: int) -> bool:
+    """True when a lot/plan match sits inside a ``... by <owner>`` clause."""
+    prefix = flat[max(0, start - 60):start]
+    return bool(re.search(r"\bby\b[^;.]{0,55}$", prefix, re.IGNORECASE))
+
+
+def summarize_title_for_plotting(
+    raw_text: str, issues: list[str] | None = None
+) -> str:
     """Reduce full-title OCR to the technical description used by the plotter."""
     cleaned = correct_title_ocr_text(raw_text)
     primary = _primary_description_block(cleaned)
@@ -1044,16 +1055,33 @@ def summarize_title_for_plotting(raw_text: str) -> str:
 
     sections: list[str] = []
     header_parts: list[str] = []
-    lot_match = re.search(
-        r"\bLot\s+[A-Z0-9-]+(?:\s*,\s*(?:Block|Blk\.?)\s+[A-Z0-9-]+)?",
-        flat,
-        re.IGNORECASE,
+    # The first lot in a title is usually the subject, but every bounding
+    # clause is written "by Lot ...", so an adjoining lot must never become
+    # the header identity of a different parcel.
+    lot_match = next(
+        (
+            match
+            for match in re.finditer(
+                r"\bLot\s+[A-Z0-9-]+(?:\s*,\s*(?:Block|Blk\.?)\s+[A-Z0-9-]+)?",
+                flat,
+                re.IGNORECASE,
+            )
+            if not _is_adjoining_reference(flat, match.start())
+        ),
+        None,
     )
-    plan_match = re.search(
-        r"\b(?:(?:LRA)\s*)?(?:PCS|PSD|CAD|PLS|PSU|FLS)"
-        r"(?:\s*-\s*|\s+)?\d{1,4}(?:\s*-\s*|\s+)\d{2,6}\b",
-        flat,
-        re.IGNORECASE,
+    plan_match = next(
+        (
+            match
+            for match in re.finditer(
+                r"\b(?:(?:LRA)\s*)?(?:PCS|PSD|CAD|PLS|PSU|FLS)"
+                r"(?:\s*-\s*|\s+)?\d{1,4}(?:\s*-\s*|\s+)\d{2,6}\b",
+                flat,
+                re.IGNORECASE,
+            )
+            if not _is_adjoining_reference(flat, match.start())
+        ),
+        None,
     )
     location_match = re.search(
         r"\b(?:Municipality|Mun\.?|City)\s+of\s+"
@@ -1074,7 +1102,15 @@ def summarize_title_for_plotting(raw_text: str) -> str:
         location = f"{municipality}, {province}" if province else municipality
         if location:
             header_parts.append(location)
-    if header_parts:
+    if issues is not None and lot_match is None and re.search(
+        r"\bLot\s+[A-Z0-9-]+", flat, re.IGNORECASE
+    ):
+        issues.append(
+            "The scan only names adjoining lots; the subject lot number was not confirmed."
+        )
+    # A header is only printed when both the subject lot and its plan were
+    # read, so it can never substitute an adjoining lot or plan.
+    if lot_match and plan_match and header_parts:
         sections.append(" | ".join(header_parts))
 
     boundary_starts = list(_BOUNDING_CLAUSE_START_RE.finditer(flat))
@@ -1191,31 +1227,32 @@ def summarize_title_for_plotting(raw_text: str) -> str:
     ]
     parsed_legs = _dedupe_legs(parsed_legs)
     parsed_legs = _repair_leg_directions(parsed_legs, stated_area)
+    if issues is not None:
+        issues.extend(_traverse_integrity_issues(parsed_legs))
 
     leg_lines: list[str] = []
     for index, leg in enumerate(parsed_legs):
-        if len(parsed_legs) >= 3:
-            target_text = (
-                "the point of beginning"
-                if index == len(parsed_legs) - 1
-                else f"point {index + 2}"
-            )
+        # Keep the point numbers the scan actually printed. Renumbering by
+        # list position turns a skipped boundary leg into a traverse that
+        # looks complete and closed.
+        target = str(leg["target"])
+        point_match = re.search(r"\d+", target)
+        if "beginning" in target.lower():
+            target_text = "the point of beginning"
+        elif point_match:
+            target_text = f"point {point_match.group()}"
+        elif len(parsed_legs) >= 3:
+            target_text = f"point {index + 2}"
         else:
-            target = str(leg["target"])
-            if target and "beginning" in target.lower():
-                target_text = "the point of beginning"
-            elif target:
-                point_match = re.search(r"\d+", target)
-                target_text = f"point {point_match.group()}" if point_match else ""
-            else:
-                target_text = f"point {index + 2}"
+            target_text = ""
         minutes = str(leg["minutes"])
         seconds = str(leg["seconds"])
         seconds = seconds.zfill(2) if "." not in seconds else seconds
+        destination = f" to {target_text}" if target_text else ""
         leg_lines.append(
             f"thence {leg['ns']}. {int(leg['deg']):02d} deg. "
             f"{minutes.zfill(2)}' {seconds}\" {leg['ew']}., "
-            f"{leg['distance']} m. to {target_text};"
+            f"{leg['distance']} m.{destination};"
         )
     if leg_lines:
         sections.append("\n".join(leg_lines))
@@ -1238,6 +1275,58 @@ def summarize_title_for_plotting(raw_text: str) -> str:
         sections.append(f"containing an area of {area}.")
 
     return "\n".join(sections)
+
+
+def _traverse_integrity_issues(parsed_legs: list[dict[str, object]]) -> list[str]:
+    """Flag a traverse the scan did not deliver intact.
+
+    A skipped or duplicated point is the one failure that otherwise looks
+    like a valid closed description, so the point numbers the page printed
+    decide here, and the caller surfaces them to the operator.
+    """
+    issues: list[str] = []
+    if len(parsed_legs) < 3:
+        return issues
+    targets: list[int | None] = []
+    for leg in parsed_legs:
+        target = str(leg.get("target") or "")
+        if "beginning" in target.lower():
+            targets.append(1)
+            continue
+        point = re.search(r"\d+", target)
+        targets.append(int(point.group()) if point else None)
+    for index, target in enumerate(targets[:-1]):
+        expected = index + 2
+        if target is None:
+            issues.append(
+                f"Leg {index + 1} has no point number in the scan; check the source line."
+            )
+        elif target != expected:
+            issues.append(
+                f"Leg {index + 1} ends at point {target} but the traverse expects "
+                f"point {expected}; a boundary leg may be missing or duplicated."
+            )
+    if targets[-1] != 1:
+        issues.append(
+            "The traverse does not end at the point of beginning; check the closing leg."
+        )
+    for index in range(1, len(parsed_legs)):
+        previous, current = parsed_legs[index - 1], parsed_legs[index]
+        keys = ("ns", "deg", "minutes", "seconds", "ew", "distance")
+        if all(str(previous.get(key)) == str(current.get(key)) for key in keys):
+            issues.append(
+                f"Legs {index} and {index + 1} read the same bearing and distance "
+                f"(to point {targets[index - 1]} and {targets[index]}); "
+                "one may be a duplicated line."
+            )
+    return issues
+
+
+def summarize_title_with_issues(raw_text: str) -> tuple[str, list[str]]:
+    """Summarise a scan and report every reading the page did not confirm."""
+    issues: list[str] = []
+    text = summarize_title_for_plotting(raw_text, issues)
+    return text, issues
 
 
 def _deep_read_image(image: np.ndarray) -> str:
@@ -2057,7 +2146,7 @@ class ScanHandler(BaseHTTPRequestHandler):
         try:
             crop_box = parse_crop_box(self.headers.get("X-Crop-Box"))
             raw_text, lines = scan_image_array_with_details(image, crop_box=crop_box)
-            text = summarize_title_for_plotting(raw_text)
+            text, issues = summarize_title_with_issues(raw_text)
         except (ValueError, cv2.error) as exc:
             self._send_json(400, {"error": str(exc)})
             return
@@ -2068,7 +2157,7 @@ class ScanHandler(BaseHTTPRequestHandler):
 
         self._send_json(
             200,
-            {"text": text, "raw_text": raw_text, "lines": lines},
+            {"text": text, "raw_text": raw_text, "lines": lines, "warnings": issues},
         )
 
     def _handle_deep_read_request(self) -> None:
@@ -2100,7 +2189,7 @@ class ScanHandler(BaseHTTPRequestHandler):
 
         try:
             raw_text = _deep_read_image(image)
-            text = summarize_title_for_plotting(raw_text)
+            text, issues = summarize_title_with_issues(raw_text)
         except (RuntimeError, OSError) as exc:
             self.log_error("Deep Read failed: %s", exc)
             self._send_json(502, {"error": str(exc)})
@@ -2111,7 +2200,9 @@ class ScanHandler(BaseHTTPRequestHandler):
                 {"error": "Vision model returned no plotting text. Try a clearer crop."},
             )
             return
-        self._send_json(200, {"text": text, "raw_text": raw_text})
+        self._send_json(
+            200, {"text": text, "raw_text": raw_text, "warnings": issues}
+        )
 
     def _handle_correction_request(self) -> None:
         content_type = self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()

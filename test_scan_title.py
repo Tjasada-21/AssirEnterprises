@@ -27,6 +27,7 @@ from scan_title import (
     parse_crop_box,
     scan_image_array,
     summarize_title_for_plotting,
+    summarize_title_with_issues,
 )
 
 SAMPLE_TITLE_OCR = (
@@ -234,6 +235,39 @@ class ScannedTextCleanupTests(unittest.TestCase):
 
         self.assertIn("Bounded on the NW.", cleaned)
         self.assertIn("containing an area of NINE HUNDRED SEVENTY FIVE", cleaned)
+
+
+class ReadingIntegrityTests(unittest.TestCase):
+    def test_does_not_take_an_adjoining_lot_as_the_title_header(self) -> None:
+        text = (
+            "Bounded on the NW., along line 1-2 by Lot 10-I-2, PSD-04-129497; "
+            "on the E., along line 2-3 by Lot 8, PSD-04-187374; "
+            'Beginning at a point marked "1"; '
+            'thence N. 78 deg. 00\' 00" E., 10.11 m. to point 2; '
+            'thence S. 3 deg. 13\' 00" E., 38.48 m. to point 3; '
+            'thence S. 78 deg. 00\' 00" W., 10.11 m. to point 4; '
+            'thence N. 3 deg. 13\' 00" W., 38.48 m. to the point of beginning;'
+        )
+
+        summary, issues = summarize_title_with_issues(text)
+
+        self.assertNotIn(" | ", summary)
+        self.assertTrue(any("adjoining lots" in issue for issue in issues))
+
+    def test_keeps_scanned_point_numbers_and_reports_the_gap(self) -> None:
+        text = (
+            'Beginning at a point marked "1"; '
+            'thence N. 78 deg. 00\' 00" E., 10.11 m. to point 2; '
+            'thence S. 3 deg. 13\' 00" E., 38.48 m. to point 3; '
+            'thence S. 78 deg. 00\' 00" W., 10.11 m. to point 5; '
+            'thence N. 3 deg. 13\' 00" W., 38.48 m. to the point of beginning;'
+        )
+
+        summary, issues = summarize_title_with_issues(text)
+
+        self.assertIn("10.11 m. to point 5", summary)
+        self.assertNotIn("to point 4;", summary)
+        self.assertTrue(any("missing or duplicated" in issue for issue in issues))
 
 
 class TraverseDirectionRepairTests(unittest.TestCase):
