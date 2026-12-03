@@ -112,6 +112,55 @@
       font-weight: 650;
       white-space: nowrap;
     }
+    .hero-tools {
+      display: grid;
+      justify-items: end;
+      gap: 10px;
+      flex: 0 0 auto;
+    }
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+    .ollama-controls, .project-controls {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .ollama-controls select { min-width: 150px; }
+    .ollama-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 36px;
+      padding: 7px 11px;
+      border: 1px solid var(--border-strong);
+      border-radius: 999px;
+      background: rgba(8, 24, 34, 0.55);
+      color: #d7e3f2;
+      font-size: 0.75rem;
+      white-space: nowrap;
+    }
+    .ollama-status::before {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #ef4444;
+      content: "";
+    }
+    .ollama-status.connected::before { background: #22c55e; box-shadow: 0 0 12px #22c55e88; }
+    .ge-fields { display: grid; gap: 14px; }
+    .ge-fields .field-grid { grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); }
+    .ge-fields textarea { min-height: 62px; }
+    .sheet-mode-select { width: auto; min-width: 230px; }
     .local-chip::before {
       width: 8px;
       height: 8px;
@@ -452,6 +501,45 @@
       white-space: pre-wrap;
     }
     .warn:empty { display: none; }
+    .encumbrance-panel {
+      margin-top: 16px;
+      padding: 14px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: rgba(8, 16, 29, 0.42);
+    }
+    .encumbrance-heading {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 16px;
+      margin-bottom: 10px;
+    }
+    .encumbrance-heading h3 { margin: 0; }
+    .encumbrance-status {
+      display: inline-block;
+      padding: 3px 7px;
+      border-radius: 999px;
+      background: rgba(110, 231, 210, 0.12);
+      color: #a7f3d0;
+      font-size: 0.7rem;
+      font-weight: 750;
+      white-space: nowrap;
+    }
+    .encumbrance-status[data-status="EXPIRED"] { background: rgba(148, 163, 184, 0.15); color: #cbd5e1; }
+    .encumbrance-status[data-status="CANCELLED"] { background: rgba(148, 163, 184, 0.15); color: #cbd5e1; }
+    .encumbrance-status[data-status="LEGAL ALERT"] { background: rgba(248, 113, 113, 0.16); color: #fecaca; }
+    .encumbrance-entry-text { min-width: 220px; max-width: 620px; color: var(--muted); font-size: 0.74rem; }
+    .tax-warning {
+      margin: 12px 0;
+      padding: 14px 16px;
+      border: 1px solid rgba(248, 113, 113, 0.55);
+      border-radius: 12px;
+      color: #fee2e2;
+      background: rgba(127, 29, 29, 0.35);
+      font-weight: 800;
+    }
 
     .output-grid { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: 16px; margin-top: 24px; }
     .output-card { min-width: 0; padding: 16px; border: 1px solid var(--border); border-radius: 14px; background: rgba(8, 16, 29, 0.35); }
@@ -560,6 +648,8 @@
       body { padding: 14px 10px 28px; }
       .app-shell { gap: 12px; }
       .hero { align-items: flex-start; flex-direction: column; gap: 16px; border-radius: 18px; }
+      .hero-tools { justify-items: start; width: 100%; }
+      .ollama-controls, .project-controls { justify-content: flex-start; }
       .panel { padding: 17px 14px; border-radius: 15px; }
       .field-grid { grid-template-columns: 1fr; }
       .action-bar { align-items: stretch; flex-direction: column; }
@@ -587,7 +677,21 @@
           Review title text, map boundary legs, preview the lot, and export a ready-to-run .SCR drawing script.
         </p>
       </div>
-      <div class="local-chip">Local OCR workflow</div>
+      <div class="hero-tools">
+        <div class="ollama-controls">
+          <span id="ollamaStatus" class="ollama-status" role="status">Ollama Vision offline</span>
+          <label class="sr-only" for="ollamaModel">Ollama Vision model</label>
+          <select id="ollamaModel" aria-label="Ollama Vision model">
+            <option value="qwen2.5vl:3b">qwen2.5vl:3b</option>
+          </select>
+          <button type="button" class="secondary" id="refreshOllama">Refresh</button>
+        </div>
+        <div class="project-controls">
+          <button type="button" class="secondary" onclick="saveSession()">Save Project (.json)</button>
+          <button type="button" class="secondary" onclick="loadSessionFile()">Load Project (.json)</button>
+        </div>
+        <div class="local-chip">Local OCR workflow</div>
+      </div>
     </header>
 
     <section class="panel" aria-labelledby="scanHeading">
@@ -595,7 +699,7 @@
         <span class="step-number">01</span>
         <div>
           <h2 id="scanHeading">Upload title pages</h2>
-          <p class="section-description">Scan an image with local Deep Read or a PDF with RapidOCR, or continue with the text below.</p>
+          <p class="section-description">Scan each image or PDF page with local Deep Read, or continue with the text below.</p>
         </div>
       </div>
 
@@ -603,7 +707,7 @@
         <div class="upload-zone">
           <label class="field-label" for="fileInput">Choose title files</label>
           <input type="file" id="fileInput" accept="image/*,.pdf,application/pdf" multiple />
-          <span class="helper">Image scans use local Deep Read on the full page by default. PDFs are scanned page by page.</span>
+          <span class="helper">Images and PDF pages use local Deep Read with the vision model.</span>
         </div>
        
       </div>  
@@ -668,7 +772,55 @@
         <label class="field">Area
           <input type="text" id="areaInput" value="" />
         </label>
+        <label class="field">CAD Output Format
+          <select id="cadOutputFormat">
+            <option value="ge_sheet" selected>Full GE Sheet (LMB Form No. GSD C-1A)</option>
+            <option value="ge_lot_only">Lot Plot Only (GE Style)</option>
+          </select>
+        </label>
       </div>
+      <p id="geScaleWarning" class="helper" role="status" aria-live="polite"></p>
+      <details class="advanced-settings" id="geMetadataPanel">
+        <summary>GE Plan / LMB Form C-1A Details</summary>
+        <div class="advanced-content ge-fields">
+          <div class="field-grid">
+            <label class="field">Plan Title
+              <select id="gePlanType">
+                <option>SUBDIVISION</option><option>CONSOLIDATION</option>
+                <option>RELOCATION</option>
+              </select>
+            </label>
+            <label class="field">Claimant / Owner<input id="geClaimant" type="text" /></label>
+            <label class="field">Urban Code<input id="geUrbanCode" type="text" value="RURBAN" /></label>
+            <label class="field">Barangay<input id="geBarangay" type="text" /></label>
+            <label class="field">Mun. / City<input id="geMunicipality" type="text" /></label>
+            <label class="field">Province<input id="geProvince" type="text" /></label>
+            <label class="field">Island<input id="geIsland" type="text" value="LUZON" /></label>
+            <label class="field">Tie Monument<input id="geTieMonument" type="text" /></label>
+            <label class="field">Date of Survey<input id="geSurveyDate" type="text" /></label>
+            <label class="field">Geodetic Engineer Name<input id="geName" type="text" /></label>
+            <label class="field">PRC ID No.<input id="gePrcId" type="text" /></label>
+            <label class="field">PRC ID Date<input id="gePrcDate" type="text" /></label>
+            <label class="field">PTR No.<input id="gePtrNo" type="text" /></label>
+            <label class="field">PTR Date<input id="gePtrDate" type="text" /></label>
+            <label class="field">TIN No.<input id="geTin" type="text" /></label>
+            <label class="field">DENR Region<input id="geDenrRegion" type="text" value="CALABARZON REGION" /></label>
+            <label class="field">Office<input id="geOffice" type="text" value="Calamba City" /></label>
+            <label class="field">Asst. Chief<input id="geAssistantChief" type="text" value="EDITHA R. LUMAOANG" /></label>
+            <label class="field">Asst. Chief Title<input id="geAssistantChiefTitle" type="text" value="Asst. Chief, Surveys &amp; Mapping Division" /></label>
+            <label class="field">Chief<input id="geChiefName" type="text" value="EDGAR S. BARRACA" /></label>
+            <label class="field">Chief Title<input id="geChiefTitle" type="text" value="Chief, Surveys &amp; Mapping Division" /></label>
+          </div>
+          <div class="field-grid">
+            <label class="field">Monument Note 1
+              <textarea id="geNote1">All corners marked "P.S." are cyl. conc. mons. 15x40 cms.</textarea>
+            </label>
+            <label class="field">Monument Note 2
+              <textarea id="geNote2">All corners not otherwise described are Old P.S. cyl. conc. mons. 15x40 cms.</textarea>
+            </label>
+          </div>
+        </div>
+      </details>
       <details class="advanced-settings" open>
         <summary>Plot setup and annotations</summary>
         <div class="advanced-content">
@@ -686,14 +838,19 @@
           <div class="plot-options">
             <label class="field">Drawing scale
               <select id="drawingScale" onchange="rebuildFromTable()">
-                <option value="100">1:100</option>
                 <option value="200">1:200</option>
+                <option value="100">1:100</option>
+                <option value="300">1:300</option>
+                <option value="400">1:400</option>
                 <option value="500">1:500</option>
                 <option value="1000">1:1000</option>
+                <option value="1500">1:1500</option>
+                <option value="2000">1:2000</option>
               </select>
             </label>
             <label class="field">Layer preset
               <select id="layerPreset" onchange="applyLayerPreset(this.value)">
+                <option value="ge_lmb">GE / LMB Form C-1A</option>
                 <option value="standard">Standard survey</option>
                 <option value="monochrome">Monochrome print</option>
                 <option value="topographic">Topographic</option>
@@ -706,7 +863,7 @@
             <label class="check-option"><input type="checkbox" id="createLayers" checked onchange="rebuildFromTable()" /> Survey &amp; annotation layers</label>
             <label class="check-option"><input type="checkbox" id="showLegAnnotations" onchange="rebuildFromTable()" /> Bearing and distance labels on boundary legs</label>
             <label class="check-option"><input type="checkbox" id="showTieLine" onchange="rebuildFromTable()" /> Tie line from BLLM / monument to Point 1</label>
-            <label class="check-option"><input type="checkbox" id="showTitleBlock" checked onchange="rebuildFromTable()" /> Title block / lot summary table</label>
+            <label class="check-option"><input type="checkbox" id="showTitleBlock" checked onchange="rebuildFromTable()" /> Technical description / tie table</label>
           </div>
           <details class="advanced-settings">
             <summary>Layer names and colours</summary>
@@ -731,8 +888,9 @@
         <button class="secondary" onclick="rebuildFromTable()">Update preview &amp; .SCR</button>
         <button class="download" onclick="downloadScr()">Download .SCR file</button>
         <button class="download" onclick="downloadDxf()">Download .DXF file</button>
-        <button class="secondary" onclick="saveSession()">Save session</button>
-        <button class="secondary" onclick="loadSessionFile()">Load session</button>
+        <button class="download" onclick="downloadGeDxf()">Download GE .DXF (LMB C-1A)</button>
+        <button class="secondary" onclick="saveSession()">Save Project (.json)</button>
+        <button class="secondary" onclick="loadSessionFile()">Load Project (.json)</button>
         <input type="file" id="sessionFileInput" accept=".json,application/json" hidden onchange="loadSessionFromInput(this)" />
       </div>
 
@@ -747,6 +905,9 @@
         </div>
       </div>
 
+      <div id="taxDeclarationWarning" class="tax-warning" role="alert" hidden>
+        Non-Plottable Tax Declaration — No Technical Description Found
+      </div>
       <h3>Boundary legs &amp; adjoining lot mapping</h3>
       <div class="table-scroll">
         <table class="leg-map-table">
@@ -764,6 +925,23 @@
         </table>
       </div>
       <div id="warningsBox" class="warn" role="status" aria-live="polite"></div>
+      <section id="encumbrancePanel" class="encumbrance-panel" hidden aria-labelledby="encumbranceHeading">
+        <div class="encumbrance-heading">
+          <h3 id="encumbranceHeading">Memorandum of Encumbrances</h3>
+          <label class="check-option">
+            <input type="checkbox" id="includeEncumbranceNotes" />
+            Include active restrictions / easements as CAD notes
+          </label>
+        </div>
+        <div class="table-scroll">
+          <table class="leg-map-table">
+            <thead>
+              <tr><th>Entry No.</th><th>Status</th><th>Entry</th><th>Technical description</th></tr>
+            </thead>
+            <tbody id="encumbranceBody"></tbody>
+          </table>
+        </div>
+      </section>
       <div id="closureDiagnostics" class="diagnostics" aria-live="polite"></div>
 
       <div class="output-grid">
@@ -772,6 +950,10 @@
           <div class="preview-toolbar" aria-label="Preview controls">
             <span class="helper">Drag to pan; use the wheel or buttons to zoom.</span>
             <div class="preview-toolbar-actions">
+              <select id="previewMode" class="sheet-mode-select" aria-label="Preview mode">
+                <option value="ge_sheet" selected>Full GE Sheet (LMB C-1A)</option>
+                <option value="ge_lot_only">Lot Plot Only (GE Style)</option>
+              </select>
               <button type="button" class="secondary" id="previewZoomOut" aria-label="Zoom out">-</button>
               <button type="button" class="secondary" id="previewZoomIn" aria-label="Zoom in">+</button>
               <button type="button" class="secondary" id="previewReset">Reset view</button>
@@ -834,9 +1016,9 @@
     let switchingLot = false;
 
     const LAYER_DEFAULTS = {
-      boundary: { name: "LOT_BOUNDARY", color: "7" },
-      points: { name: "LOT_POINTS", color: "3" },
-      adjoining: { name: "LOT_ADJOINING", color: "2" },
+      boundary: { name: "LOT", color: "5" },
+      points: { name: "LotCorner", color: "1" },
+      adjoining: { name: "ADJ-LOT", color: "3" },
       info: { name: "LOT_INFO", color: "7" },
       measure: { name: "LOT_MEASUREMENTS", color: "4" },
       tie: { name: "LOT_TIE", color: "8" },
@@ -844,10 +1026,20 @@
       north: { name: "LOT_NORTH", color: "1" }
     };
     const LAYER_PRESETS = {
+      ge_lmb: {
+        boundary: { name: "LOT", color: "5" },
+        points: { name: "LotCorner", color: "1" },
+        adjoining: { name: "ADJ-LOT", color: "8" },
+        info: { name: "$LOTNO", color: "3" },
+        measure: { name: "Txt-Tab", color: "2" },
+        tie: { name: "Txt-Tab", color: "3" },
+        title: { name: "Txt-Tab", color: "1" },
+        north: { name: "Corners", color: "9" }
+      },
       standard: {
-        boundary: { name: "LOT_BOUNDARY", color: "7" },
-        points: { name: "LOT_POINTS", color: "3" },
-        adjoining: { name: "LOT_ADJOINING", color: "2" },
+        boundary: { name: "LOT", color: "5" },
+        points: { name: "LotCorner", color: "1" },
+        adjoining: { name: "ADJ-LOT", color: "3" },
         info: { name: "LOT_INFO", color: "7" },
         measure: { name: "LOT_MEASUREMENTS", color: "4" },
         tie: { name: "LOT_TIE", color: "8" },
@@ -875,7 +1067,7 @@
         north: { name: "SURV_NORTH", color: "1" }
       }
     };
-    let layerConfig = JSON.parse(JSON.stringify(LAYER_PRESETS.standard));
+    let layerConfig = JSON.parse(JSON.stringify(LAYER_PRESETS.ge_lmb));
 
     function layerName(key) {
       return (layerConfig[key] && layerConfig[key].name) || LAYER_DEFAULTS[key].name;
@@ -999,6 +1191,7 @@
       if (typeof lotText !== "string") return;
       activeLotIndex = index;
       switchingLot = true;
+      scanSourceRawText = "";
       const textarea = document.getElementById("titleText");
       textarea.value = lotText;
       processTitle(true);
@@ -1007,7 +1200,26 @@
 
     function healOcrTitleText(raw) {
       let t = String(raw || "");
+      const preserveWordCase = (match, replacement) => {
+        const original = match;
+        if (original === original.toUpperCase()) return replacement.toUpperCase();
+        if (original === original.toLowerCase()) return replacement.toLowerCase();
+        if (original[0] === original[0].toUpperCase() &&
+            original.slice(1) === original.slice(1).toLowerCase()) {
+          return replacement[0].toUpperCase() + replacement.slice(1).toLowerCase();
+        }
+        return replacement;
+      };
+      t = t.replace(/^[ \t]*```[^\r\n]*\r?\n/gm, "")
+        .replace(/^[ \t]*```[ \t]*$/gm, "")
+        .replace(/```/g, "")
+        .replace(/^[ \t]*#{1,6}[ \t]+/gm, "")
+        .replace(/\*\*([\s\S]*?)\*\*/g, "$1")
+        .replace(/__([\s\S]*?)__/g, "$1")
+        .replace(/(^|[ \t([{])\*[ \t]*([^*\r\n]*?\S)[ \t]*\*(?=$|[ \t)\]},.;:!?])/gm, "$1$2");
       t = t.replace(/---\s*(?:Page|File)\s+\d+[^-]*---/gi, "\n");
+      t = t.replace(/\b((?:PCS|PSD|CAD|PLS|PSU|FLS))\s*-\s*\r?\n\s*(?=\d)/gi, "$1-");
+      t = t.replace(/[`´‘’′]/g, "'");
       t = t.replace(/( to\s+the\s+point\s+of)\s*\r?\n\s*(beginning )/gi, "$1 $2");
       t = t.replace(/( containing\s+an\s+area\s+of)\s*\r?\n\s*/gi, "$1 ");
       t = t.replace(/( along\s+lines?)\s*\r?\n\s*([0-9-]+)/gi, "$1 $2");
@@ -1023,18 +1235,19 @@
       t = t.replace(/([EW])\.?[a-z](?![A-Za-z])/g, "$1. ");
       t = t.replace(/\s+([,;:.])/g, "$1");
 
-      t = t.replace(/[°º*]/g, " deg ")
+      t = t.replace(/([NS]\.?\s*\d{1,2})\s*\*\s*(\d{1,2})/gi, "$1 deg. $2")
+           .replace(/[°º]/g, " deg ")
            .replace(/¬∞/g, " deg ")
            .replace(/[\u2018\u2019']/g, "' ")
            .replace(/[\u201c\u201d"]/g, '" ');
 
       t = t.replace(/\b(?:th[eoc]nce|tlhence|tlience|thencc|theuce|thenee|thance|therealter|thenoe)\b/gi, "thence");
       t = t.replace(/(\bthence|\bthereafter|\bnext|\bfinally|\blastly|\bthen)(?=\s*[NS]\s*\.?\s*\d)/gi, "$1 ");
-      t = t.replace(/\b(?:mun[i1l]c[i1l]pal[i1l]ty|munieipality)\b/gi, "municipality");
-      t = t.replace(/\b(?:certif[i1l]cate|certiflcate)\b/gi, "certificate");
-      t = t.replace(/\b(?:boundar[i1l]es|boundarles)\b/gi, "boundaries");
-      t = t.replace(/\b(?:adjoin[i1l]ng|adjolning)\b/gi, "adjoining");
-      t = t.replace(/\b(?:memorand[a-z]{0,2}m|memorandurn)\b/gi, "memorandum");
+      t = t.replace(/\b(?:mun[i1l]c[i1l]pal[i1l]ty|munieipality)\b/gi, (match) => preserveWordCase(match, "municipality"));
+      t = t.replace(/\b(?:certif[i1l]cate|certiflcate)\b/gi, (match) => preserveWordCase(match, "certificate"));
+      t = t.replace(/\b(?:boundar[i1l]es|boundarles)\b/gi, (match) => preserveWordCase(match, "boundaries"));
+      t = t.replace(/\b(?:adjoin[i1l]ng|adjolning)\b/gi, (match) => preserveWordCase(match, "adjoining"));
+      t = t.replace(/\b(?:memorand[a-z]{0,2}m|memorandurn)\b/gi, (match) => preserveWordCase(match, "memorandum"));
       t = t.replace(/\bto\s*point(?=\d)/gi, "to point ");
       t = t.replace(/\b(\d+(?:\.\d+)?)\s*(?:mts?|mtrs?)\.?(?![A-Za-z])/gi, "$1 m.");
       t = t.replace(/\bpoin[t1l]\s+([0-9]{1,2})\b/gi, "point $1");
@@ -1072,6 +1285,136 @@
       return t.trim();
     }
 
+    function convertTabularEtitles(raw) {
+      let source = String(raw || "")
+        .replace(/\b((?:PCS|PSD|CAD|PLS|PSU|FLS))\s*-\s*\r?\n\s*(?=\d)/gi, "$1-")
+        .replace(/[`´‘’′]/g, "'");
+      const mother = source.split(/MEMORANDUM\s+OF\s+ENCUMBRANCES/i)[0];
+      if (!/(?:\bBOUNDARIES\s*:|\bLINE\s*\|?\s*BEARING\b|\bTIE\s+POINT\s*:|\bTO\s+CORNER\s+1\b)/i.test(mother)) {
+        return "";
+      }
+
+      const firstMatch = (pattern, text = mother) => {
+        const match = text.match(pattern);
+        return match ? match[1].trim() : "";
+      };
+      const lot = firstMatch(/\bLOT\s+NO\.?\s*[:=]\s*(?:LOT\s+)?([A-Z0-9-]+)/i);
+      const plan = firstMatch(/\bPLAN\s+NO\.?\s*[:=]\s*((?:(?:\(LRA\)|LRA)\s*)?(?:PCS|PSD|CAD|PLS|PSU|FLS)\s*-\s*\d+(?:\s*-\s*\d+)?)/i)
+        .replace(/\s*-\s*/g, "-")
+        .replace(/\s+/g, " ");
+      const location = firstMatch(
+        /\bLOCATION\s*:\s*([\s\S]*?)(?=\r?\n\s*(?:TCT\s+NO|LOT\s+NO|PLAN\s+NO|AREA\s*:|BOUNDARIES\s*:|TIE\s+POINT\s*:)|$)/i
+      ).replace(/---[^\r\n]*---/g, "")
+        .replace(/\bPage\s+No\.?\s*:\s*\d+\b/gi, "")
+        .replace(/\(?continued\s+(?:on\s+next\s+page|from\s+page\s+\d+)\)?/gi, "")
+        .replace(/\s+/g, " ")
+        .replace(/^[,;.\s]+|[,;.\s]+$/g, "");
+      const sections = [];
+      const header = [
+        lot ? `Lot ${lot}` : "",
+        plan ? `Plan ${plan}` : "",
+        location ? `Location: ${location}` : ""
+      ].filter(Boolean);
+      if (header.length) sections.push(header.join(" | "));
+
+      const collectRows = (block) => {
+        const rows = [];
+        for (const rawLine of String(block || "").split(/\r?\n/)) {
+          const line = rawLine.trim();
+          if (!line || /^(?:LINE\s*\|?\s*(?:BEARING|DIRECTION)|TO\s+CORNER\s+\d+)/i.test(line)) continue;
+          if (/^(?:LINE\s*)?\d{1,3}\s*[-–]\s*\d{1,3}\b/i.test(line)) rows.push(line);
+          else if (rows.length) rows[rows.length - 1] += " " + line;
+        }
+        return rows;
+      };
+      const rowMatch = (row) => row.match(/^(?:LINE\s*)?(\d{1,3})\s*[-–]\s*(\d{1,3})\s*(.*)$/i);
+      const boundariesMatch = mother.match(
+        /\bBOUNDARIES\s*:\s*([\s\S]*?)(?=\bTIE\s+POINT\s*:|\bLINE\s*\|?\s*BEARING\b|\bAREA\s*:|$)/i
+      );
+      if (boundariesMatch) {
+        const boundaryLines = [];
+        for (const row of collectRows(boundariesMatch[1])) {
+          const parsed = rowMatch(row);
+          if (!parsed) continue;
+          const columns = parsed[3].split("|").map((part) => part.trim()).filter(Boolean);
+          let direction = columns.length >= 2 ? columns[0] : "";
+          let adjoining = columns.length >= 2 ? columns.slice(1).join(" ") : "";
+          if (!direction) {
+            const freeForm = parsed[3].match(/^(NORTHWEST|NORTHEAST|SOUTHWEST|SOUTHEAST|NORTH|SOUTH|EAST|WEST|NW|NE|SW|SE|N|S|E|W)\.?\s*(.*)$/i);
+            if (!freeForm) continue;
+            direction = freeForm[1];
+            adjoining = freeForm[2];
+          }
+          const compass = {
+            NORTHWEST: "NW", NORTHEAST: "NE", SOUTHWEST: "SW", SOUTHEAST: "SE",
+            NORTH: "N", SOUTH: "S", EAST: "E", WEST: "W"
+          }[direction.toUpperCase().replace(/[\s-]/g, "")] || direction.toUpperCase();
+          adjoining = adjoining.replace(/\s+/g, " ").replace(/^[,;.\s]+|[,;.\s]+$/g, "");
+          if (adjoining) {
+            const prefix = boundaryLines.length ? "on the" : "Bounded on the";
+            boundaryLines.push(`${prefix} ${compass}., along line ${parsed[1]}-${parsed[2]} by ${adjoining};`);
+          }
+        }
+        if (boundaryLines.length) {
+          boundaryLines[boundaryLines.length - 1] = boundaryLines[boundaryLines.length - 1].replace(/;$/, ".");
+          sections.push(...boundaryLines);
+        }
+      }
+
+      const parseMeasurement = (value) => {
+        const bearing = value.match(/(?:^|\s)([NS])\.?\s*(\d{1,2})\s*(?:degrees?|deg\.?|d\.?|°|º)\s*(?:(\d{1,2})\s*(?:minutes?|mins?|min\.?|')?\s*)?(?:(\d{1,2})\s*(?:seconds?|secs?|sec\.?|")?\s*)?([EW])\.?(?![A-Z])/i);
+        if (!bearing) return null;
+        const afterBearing = value.slice(bearing.index + bearing[0].length);
+        const distance = afterBearing.match(/(\d+(?:[.,]\d+)?)(?:\s*(?:meters?|metres?|mts?\.?|mtrs?\.?|m\.?))?/i);
+        if (!distance) return null;
+        const deg = bearing[2];
+        const min = (bearing[3] || "0").padStart(2, "0");
+        const sec = (bearing[4] || "0").padStart(2, "0");
+        const length = distance[1].replace(",", ".");
+        if (!Number.isFinite(Number(length)) || Number(length) <= 0) return null;
+        return {
+          bearing: `${bearing[1].toUpperCase()}. ${deg} deg. ${min}' ${sec}" ${bearing[5].toUpperCase()}.`,
+          distance: `${length} m.`
+        };
+      };
+      const tieMatch = mother.match(
+        /\bTIE\s+POINT\s*:\s*([\s\S]*?)(?=\bBOUNDARIES\s*:|\bLINE\s*\|?\s*BEARING\b|\bAREA\s*:|$)/i
+      );
+      if (tieMatch || /\bTO\s+CORNER\s+1\b/i.test(mother)) {
+        const tieText = tieMatch ? tieMatch[1] : "";
+        const tieName = tieText.replace(/\bTO\s+CORNER\s+1\b[\s\S]*$/i, "").replace(/\s+/g, " ").trim().replace(/[,;.\s]+$/g, "");
+        const tie = parseMeasurement(tieText);
+        sections.push(
+          tie && tieName
+            ? `Beginning at a point marked "1" on plan, being ${tie.bearing}, ${tie.distance} from ${tieName};`
+            : `Beginning at a point marked "1" on plan${tieName ? `, being from ${tieName}` : ""};`
+        );
+      }
+
+      const table = mother.match(
+        /\bLINE\s*\|?\s*BEARING\s*\|?\s*DISTANCE\b([\s\S]*?)(?=\bAREA\s*:|\bMEMORANDUM\s+OF\s+ENCUMBRANCES\b|$)/i
+      );
+      const legs = [];
+      for (const row of collectRows(table ? table[1] : "")) {
+        const parsed = rowMatch(row);
+        if (!parsed) continue;
+        const cells = parsed[3].split("|").map((part) => part.trim()).filter(Boolean);
+        const measure = parseMeasurement(cells.length > 1 ? `${cells[0]} ${cells[1]}` : parsed[3]);
+        if (!measure) continue;
+        const destination = Number(parsed[2]) === 1 ? "the point of beginning" : `point ${parsed[2]}`;
+        legs.push(`thence ${measure.bearing}, ${measure.distance} to ${destination};`);
+      }
+      sections.push(...legs);
+      const area = firstMatch(/\bAREA\s*:\s*([^\r\n]+)/i);
+      if (area) {
+        const canonicalArea = area
+          .replace(/\b(?:SQ\.?\s*M\.?|SQM|SQUARE\s+METRES?)\b/gi, "SQUARE METERS")
+          .replace(/[,;.\s]+$/g, "");
+        sections.push(`containing an area of ${/\bSQUARE\s+METERS?\b/i.test(canonicalArea) ? canonicalArea : `${canonicalArea} SQUARE METERS`}.`);
+      }
+      return sections.join("\n");
+    }
+
     function applySmartCleanupToTextarea() {
       const ta = document.getElementById("titleText");
       ta.value = healOcrTitleText(ta.value);
@@ -1081,8 +1424,47 @@
     const SCAN_API_URL = "http://127.0.0.1:8765/scan";
     const CORRECT_API_URL = "http://127.0.0.1:8765/correct";
     const DEEP_READ_API_URL = "http://127.0.0.1:8765/deep-read";
+    const OLLAMA_MODELS_API_URL = "http://127.0.0.1:8765/ollama/models";
+    const GE_DXF_API_URL = "http://127.0.0.1:8765/export-ge-dxf";
+    const DEFAULT_VISION_MODEL = "qwen2.5vl:3b";
     const LOCAL_SCANNER_START_HINT =
       "Run py -3.11 scan_title.py --serve from the project folder (port 8765).";
+
+    async function refreshOllamaModels() {
+      const status = document.getElementById("ollamaStatus");
+      const selector = document.getElementById("ollamaModel");
+      const previousModel = selector.value || DEFAULT_VISION_MODEL;
+      try {
+        const response = await fetch(OLLAMA_MODELS_API_URL, { cache: "no-store" });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = await response.json();
+        const models = Array.isArray(data.models) ? data.models : [];
+        selector.replaceChildren();
+        const available = [...new Set(models.filter((model) => typeof model === "string"))];
+        const activeModel = data.active_model || DEFAULT_VISION_MODEL;
+        if (!available.includes(activeModel)) available.unshift(activeModel);
+        if (!available.length) available.push(DEFAULT_VISION_MODEL);
+        for (const model of available) {
+          const option = document.createElement("option");
+          option.value = model;
+          option.textContent = model;
+          selector.appendChild(option);
+        }
+        selector.value = available.includes(previousModel) ? previousModel : activeModel;
+        status.classList.toggle("connected", Boolean(data.connected));
+        status.textContent = data.connected
+          ? "Ollama Vision connected"
+          : "Ollama Vision offline";
+      } catch (error) {
+        selector.replaceChildren();
+        const option = document.createElement("option");
+        option.value = previousModel;
+        option.textContent = previousModel;
+        selector.appendChild(option);
+        status.classList.remove("connected");
+        status.textContent = "Ollama Vision offline";
+      }
+    }
 
     const cropState = {
       bitmap: null,
@@ -1418,7 +1800,13 @@
       if (!response.ok || data.error) {
         throw new Error(data.error || ("Local correction returned HTTP " + response.status + "."));
       }
-      return typeof data.text === "string" ? data.text : "";
+      return {
+        text: typeof data.text === "string" ? data.text : "",
+        warnings: Array.isArray(data.warnings)
+          ? data.warnings.filter((warning) => typeof warning === "string")
+          : [],
+        encumbrances: Array.isArray(data.encumbrances) ? data.encumbrances : []
+      };
     }
 
     async function deepReadBlobViaPython(blob) {
@@ -1427,12 +1815,16 @@
       try {
         response = await fetch(DEEP_READ_API_URL, {
           method: "POST",
-          headers: { "Content-Type": imageBlob.type || "image/jpeg" },
+          headers: {
+            "Content-Type": imageBlob.type || "image/jpeg",
+            "X-Ollama-Model": document.getElementById("ollamaModel").value || DEFAULT_VISION_MODEL
+          },
           body: imageBlob
         });
       } catch (error) {
         throw new Error("Cannot reach the local Deep Read service at 127.0.0.1:8765. " +
-          LOCAL_SCANNER_START_HINT + " Ensure Ollama is running with qwen2.5vl:3b.");
+          LOCAL_SCANNER_START_HINT + " Ensure Ollama is running with " +
+          (document.getElementById("ollamaModel").value || DEFAULT_VISION_MODEL) + ".");
       }
 
       let data;
@@ -1447,18 +1839,66 @@
       if (typeof data.text !== "string" || !data.text.trim()) {
         throw new Error("The local vision model returned no plotting text. Try a clearer crop.");
       }
-      return data.text.trim();
+      return {
+        text: data.text.trim(),
+        rawText: typeof data.raw_text === "string" ? data.raw_text : data.text.trim(),
+        warnings: Array.isArray(data.warnings)
+          ? data.warnings.filter((warning) => typeof warning === "string")
+          : [],
+        encumbrances: Array.isArray(data.encumbrances) ? data.encumbrances : []
+      };
     }
 
     // Point and closure problems the OCR service found on the page itself.
     let scanIntegrityWarnings = [];
+    let scanSourceRawText = "";
+    let scannedEncumbrances = [];
+
+    function deduplicateScanText(text) {
+      const seen = new Set();
+      return String(text || "")
+        .replace(/---\s*(?:Page|File)\s+\d+[^-]*---/gi, "")
+        .split(/\r?\n/)
+        .filter((line) => {
+          const normalized = line.replace(/[^\p{L}\p{N}]+/gu, " ").trim().toLowerCase();
+          if (!normalized) return false;
+          if (seen.has(normalized)) return false;
+          seen.add(normalized);
+          return true;
+        })
+        .join("\n")
+        .trim();
+    }
+
+    function mergeDeepReadText(previous, incoming, append) {
+      return deduplicateScanText(append && previous
+        ? previous + "\n" + incoming
+        : incoming);
+    }
 
     async function handleTitleFiles(files, statusEl) {
       scanIntegrityWarnings = [];
-      const chunks = [];
-      const scannedSources = [];
+      const pages = [];
       let scannedFileCount = 0;
-      let deepReadFileCount = 0;
+      let deepReadPageCount = 0;
+      const addPageResult = (result, fileIndex, pageIndex) => {
+        const text = result.rawText || result.text;
+        const pageNumberMatch = text.match(/\bPage\s+No\.?\s*:\s*(\d+)\b/i);
+        const hasMemo = /MEMORANDUM\s+OF\s+ENCUMBRANCES/i.test(text);
+        const hasMetadata = /\bLOT\s+NO\s*:/i.test(text) && /\bPLAN\s+NO\s*:/i.test(text);
+        const hasTechnical = /\b(?:BOUNDARIES\s*:|LINE\s*\|?\s*BEARING\b|BEGINNING\s+AT|THENCE\b)/i.test(text);
+        pages.push({
+          text,
+          summary: result.text,
+          warnings: result.warnings,
+          encumbrances: result.encumbrances,
+          pageNumber: pageNumberMatch ? Number(pageNumberMatch[1]) : null,
+          category: hasMemo ? 2 : hasMetadata && !hasTechnical ? 0 : hasTechnical ? 1 : 1,
+          fileIndex,
+          pageIndex,
+          sequence: pages.length
+        });
+      };
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
         const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
@@ -1476,44 +1916,55 @@
             const context = canvas.getContext("2d");
             if (!context) throw new Error("Could not render PDF page " + pageNumber + ".");
             await page.render({ canvasContext: context, viewport }).promise;
-            const pageResult = await scanCanvasViaPython(canvas);
-            scanIntegrityWarnings.push(...(pageResult.warnings || []));
-            if (pageResult.lines.length) {
-              scannedSources.push({ blob: pageResult.uploadedBlob || pageResult.blob, lines: pageResult.lines });
-            }
-            if (pageResult.rawText.trim()) {
-              chunks.push("--- " + file.name + " (Page " + pageNumber + ") ---\n" + pageResult.rawText.trim());
-            }
+            const pageResult = await deepReadBlobViaPython(
+              await canvasToJpegBlob(canvas, 0.92)
+            );
+            scanIntegrityWarnings.push(...pageResult.warnings);
+            addPageResult(pageResult, i, pageNumber);
+            deepReadPageCount++;
           }
           scannedFileCount++;
         } else {
           const blob = await openCropperForImage(file, statusEl);
           if (!blob) continue;
           statusEl.textContent = "Deep-reading the selected area of " + file.name + " with local vision...";
-          const text = await deepReadBlobViaPython(blob);
-          if (text) chunks.push(text);
-          deepReadFileCount++;
+          const result = await deepReadBlobViaPython(blob);
+          addPageResult(result, i, 1);
+          scanIntegrityWarnings.push(...result.warnings);
+          deepReadPageCount++;
           scannedFileCount++;
         }
       }
 
-      const combined = chunks.join("\n\n").trim();
-      sourceScanImages = scannedSources;
+      pages.sort((left, right) => {
+        if (left.pageNumber !== null && right.pageNumber !== null && left.pageNumber !== right.pageNumber) {
+          return left.pageNumber - right.pageNumber;
+        }
+        if (left.category !== right.category) return left.category - right.category;
+        return left.fileIndex - right.fileIndex || left.pageIndex - right.pageIndex ||
+          left.sequence - right.sequence;
+      });
+      scanSourceRawText = deduplicateScanText(pages.map((page) => page.text).join("\n\n"));
+      let combined = pages.length === 1 ? pages[0].summary : scanSourceRawText;
+      if (pages.length > 1 && scanSourceRawText) {
+        statusEl.textContent = "Stitching and correcting " + pages.length + " scanned pages...";
+        const corrected = await correctTitleTextViaPython(scanSourceRawText);
+        combined = corrected.text || scanSourceRawText;
+        scanIntegrityWarnings.push(...corrected.warnings);
+        scannedEncumbrances = corrected.encumbrances;
+      } else {
+        scannedEncumbrances = pages.flatMap((page) => page.encumbrances || []);
+      }
+      renderEncumbrances(scannedEncumbrances);
+      sourceScanImages = [];
       const textarea = document.getElementById("titleText");
       const previousText = textarea.value.trim();
       if (combined) {
-        if (deepReadFileCount && deepReadFileCount === scannedFileCount) {
-          const appendDeepRead = document.getElementById("appendDeepRead").checked;
-          const deepReadText = healOcrTitleText(combined);
-          textarea.value = appendDeepRead && previousText
-            ? previousText + "\n" + deepReadText
-            : deepReadText;
-          document.getElementById("appendDeepRead").checked = false;
-        } else {
-          textarea.value = combined;
-          statusEl.textContent = "Applying local title-context corrections...";
-          textarea.value = healOcrTitleText(await correctTitleTextViaPython(combined));
-        }
+        const appendDeepRead = document.getElementById("appendDeepRead").checked;
+        textarea.value = healOcrTitleText(
+          mergeDeepReadText(previousText, combined, appendDeepRead)
+        );
+        document.getElementById("appendDeepRead").checked = false;
       } else {
         textarea.value = combined;
       }
@@ -1525,12 +1976,10 @@
       } else {
         const parsed = parseLandTitle(textarea.value);
         statusEl.textContent = parsed.legs.length < 3
-          ? (deepReadFileCount
-              ? "Deep Read " + deepReadFileCount + " file(s); fewer than 3 boundary legs were parsed. Review the text and warnings."
-              : "Scanned " + scannedFileCount + " of " + files.length + " file(s), but fewer than 3 boundary legs were parsed. Review the text and warnings.")
-          : (deepReadFileCount
-              ? "Deep Read completed with the local vision model. Review the extracted bearings and distances."
-              : "Scanned " + scannedFileCount + " of " + files.length + " file(s) after automatic contrast enhancement. Review the extracted bearings and distances.");
+          ? "Deep Read " + deepReadPageCount + " page(s) across " + scannedFileCount +
+            " file(s); fewer than 3 boundary legs were parsed. Review the text and warnings."
+          : "Deep Read completed for " + deepReadPageCount +
+            " page(s) with the local vision model. Review the extracted bearings and distances.";
       }
     }
 
@@ -1569,14 +2018,17 @@
     }
 
     function extractTitleMetadata(raw) {
-      const text = healOcrTitleText(raw).replace(/\s+/g, " ");
+      const tabular = convertTabularEtitles(raw);
+      const originalText = healOcrTitleText(raw).replace(/\s+/g, " ");
+      const text = healOcrTitleText(tabular || raw).replace(/\s+/g, " ");
 
-      const tctMatch = text.match(/\b(?:TCT|OCT|TRANSFER CERTIFICATE OF TITLE|ORIGINAL CERTIFICATE OF TITLE)\s*(?:NO\.?|#)?\s*([A-Z0-9-]+)/i);
+      const tctPattern = /\b(?:TCT|OCT|TRANSFER CERTIFICATE OF TITLE|ORIGINAL CERTIFICATE OF TITLE)\s*(?:NO\.?|#)?\s*[:#]?\s*([A-Z0-9-]+)/i;
+      const tctMatch = text.match(tctPattern) || originalText.match(tctPattern);
 
       // The scanner's canonical header is "Lot 10-I-3-B | PSD-04-187374 | Rosario, Batangas".
       // Read it first: the first plain "Lot" in the body is often an adjoining lot.
       const headerMatch = text.match(
-        /(?:^|[|;]\s*)Lot\s+([A-Z0-9-]+(?:\s*,\s*(?:Block|Blk\.?)\s*[A-Z0-9-]+)?)\s*\|\s*((?:LRA\s+)?(?:PCS|PSD|CAD|PLS|PSU|FLS)[-\s]?\d{1,4}(?:[-\s]?\d{1,6})*)\s*\|\s*([^|;]+)/i
+        /(?:^|[|;]\s*)Lot\s+([A-Z0-9]+(?:\s*-\s*[A-Z0-9]+)*(?:\s*,\s*(?:Block|Blk\.?)\s*[A-Z0-9-]+)?)\s*\|\s*(?:Plan\s+)?((?:LRA\s+)?(?:PCS|PSD|CAD|PLS|PSU|FLS)[-\s]?\d{1,4}(?:[-\s]?\d{1,6})*)\s*\|\s*(?:Location:\s*)?([^|;]+)/i
       );
 
       // A lot named right after "by" belongs to a neighbour, never to this title.
@@ -1594,13 +2046,13 @@
         return null;
       };
       const parcelLotMatch = firstSubjectMatch(
-        / parcel\s+of\s+land\s*\(\s*(Lot\s+[A-Z0-9-]+(?:\s*,\s*Block\s+[A-Z0-9-]+)?)/i
+        / parcel\s+of\s+land\s*\(\s*Lot\s+(?:No\.?\s*[:#]?\s*(?:Lot\s+)?)?(?!NO\b)([A-Z0-9]+(?:\s*-\s*[A-Z0-9]+)*(?:\s*,\s*Block\s+[A-Z0-9-]+)?)/i
       );
       const fallbackLotMatch = firstSubjectMatch(
-        /(?:^|[\s|(])(?:ROAD\s+LOT|LOT)\s+([A-Z0-9-]+(?:\s*,?\s*(?:BLK\.?|BLOCK)\s+[A-Z0-9-]+)?)/i
+        /(?:^|[\s|(])(?:ROAD\s+LOT|LOT)\s+(?!NO\b)([A-Z0-9]+(?:\s*-\s*[A-Z0-9]+)*(?:\s*,?\s*(?:BLK\.?|BLOCK)\s+[A-Z0-9-]+)?)/i
       );
       const rawLot = parcelLotMatch
-        ? parcelLotMatch[1]
+        ? `LOT ${parcelLotMatch[1]}`
         : headerMatch
           ? `Lot ${headerMatch[1]}`
           : (fallbackLotMatch ? fallbackLotMatch[0].trim() : "");
@@ -1610,7 +2062,7 @@
       );
 
       let areaVal = "";
-      const areaNumMatch = text.match(/ (?:AREA\s*=?\s*|containing\s+an\s+area\s+of\s+(?:[A-Z\s-]+\()?)(\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?)\s*(?:\)\s*)?(SQ\.?\s*M\.?|SQUARE\s+METERS?|SQM) /i);
+      const areaNumMatch = text.match(/ (?:AREA\s*=?\s*|containing\s+an\s+area\s+of\s+(?:[A-Z\s-]+\()?)(\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?)\s*(?:\)\s*)?(SQ\.?\s*M\.?|SQUARE\s+METERS?|SQM)(?=\s|[.,;]|$)/i);
       if (areaNumMatch) {
         areaVal = areaNumMatch[1];
       } else {
@@ -1637,7 +2089,14 @@
 
       return {
         titleNo: tctMatch ? tctMatch[0].trim() : "",
-        lotLabel: rawLot ? rawLot.toUpperCase().replace(/\s+/g, " ").trim() : "",
+        lotLabel: rawLot
+          ? rawLot
+              .replace(/\bLOT\s+NO\.?\s*[:#]?\s*(?:LOT\s+)?/i, "LOT ")
+              .toUpperCase()
+              .replace(/\s*-\s*/g, "-")
+              .replace(/\s+/g, " ")
+              .trim()
+          : "",
         planRef: headerMatch
           ? headerMatch[2].toUpperCase().replace(/\s+/g, "-")
           : planMatch
@@ -1646,6 +2105,152 @@
         areaLabel: areaVal ? `AREA = ${areaVal} SQ.M.` : "",
         location
       };
+    }
+
+    function autoFillGeMetadata(raw, titleMeta, tie) {
+      const source = healOcrTitleText(raw).replace(/\s+/g, " ");
+      const candidates = {
+        gePlanType: (source.match(/\b(SUBDIVISION|CONSOLIDATION|RELOCATION)\b/i) || [])[1],
+        geClaimant: (source.match(/\b(?:claimant|registered owner|owner)\s*[:\-]\s*([^.;,\n]+)/i) || [])[1],
+        geBarangay: (source.match(/\b(?:barangay|brgy\.?)\s+(?:of\s+)?([^,;.]+?)(?=,?\s*(?:municipality|mun\.?|city|province|prov\.?)\b|[,;.]|$)/i) || [])[1],
+        geMunicipality: (source.match(/\b(?:municipality|mun\.?)\s+of\s+([^,;.]+)|\bcity\s+of\s+([^,;.]+)/i) || []).slice(1).find(Boolean),
+        geProvince: (source.match(/\b(?:province|prov\.?)\s+of\s+([^,;.\n]+)/i) || [])[1],
+        geSurveyDate: (source.match(/\b(?:date\s+of\s+survey|surveyed\s+on|survey\s+date)\s*[:\-]?\s*([^.;\n]+)/i) || [])[1],
+        geName: (source.match(/\b(?:geodetic engineer|surveyor)\s*[:\-]?\s*([A-Z][A-Z .'-]{3,})/i) || [])[1],
+        gePrcId: (source.match(/\bPRC\s*(?:ID|LIC(?:ENSE)?)?\s*(?:NO\.?|#)?\s*[:\-]?\s*([A-Z0-9-]+)/i) || [])[1],
+        gePrcDate: (source.match(/\bPRC\b[^.;\n]{0,40}\b(?:dated?|date)\s*[:\-]?\s*([^.;\n]+)/i) || [])[1],
+        gePtrNo: (source.match(/\bPTR\s*(?:NO\.?|#)?\s*[:\-]?\s*([A-Z0-9-]+)/i) || [])[1],
+        gePtrDate: (source.match(/\bPTR\b[^.;\n]{0,40}\b(?:dated?|date)\s*[:\-]?\s*([^.;\n]+)/i) || [])[1],
+        geTin: (source.match(/\bTIN\s*(?:NO\.?|#)?\s*[:\-]?\s*([A-Z0-9-]+)/i) || [])[1],
+        geTieMonument: tie && tie.monument
+      };
+      const municipalityMatch = source.match(/\b(?:municipality|mun\.?)\s+of\s+([^,;.]+)|\bcity\s+of\s+([^,;.]+)/i);
+      candidates.geMunicipality = municipalityMatch && (municipalityMatch[1] || municipalityMatch[2]);
+      const provinceMatch = source.match(/\b(?:province|prov\.?)\s+of\s+([^,;.\n]+)/i);
+      candidates.geProvince = provinceMatch && provinceMatch[1];
+      if (!candidates.geProvince && titleMeta.location) {
+        const parts = titleMeta.location.split(",").map((part) => part.trim()).filter(Boolean);
+        candidates.geProvince = parts.length > 1 ? parts[parts.length - 1] : "";
+      }
+      if (!candidates.geMunicipality && titleMeta.location) {
+        const match = titleMeta.location.match(/\b(?:Municipality|City)\s+of\s+([^,;]+)/i);
+        candidates.geMunicipality = match ? match[1].trim() : "";
+      }
+      candidates.geBarangay ||= "";
+      candidates.geProvince ||= "";
+      candidates.geIsland = "LUZON";
+
+      const defaults = {
+        gePlanType: "SUBDIVISION",
+        geUrbanCode: "RURBAN",
+        geIsland: "LUZON",
+        geDenrRegion: "CALABARZON REGION",
+        geOffice: "Calamba City",
+        geNote1: 'All corners marked "P.S." are cyl. conc. mons. 15x40 cms.',
+        geNote2: "All corners not otherwise described are Old P.S. cyl. conc. mons. 15x40 cms."
+      };
+      for (const [id, value] of Object.entries(candidates)) {
+        if (!value) continue;
+        const input = document.getElementById(id);
+        if (!input) continue;
+        const current = input.value.trim();
+        if (!current || current === input.dataset.autoValue || current === defaults[id]) {
+          input.value = String(value).trim();
+          input.dataset.autoValue = input.value;
+        }
+      }
+    }
+
+    function parseEncumbrancesClient(raw) {
+      const source = String(raw || "");
+      const memoAt = source.search(/\bMEMORANDUM\s+OF\s+ENCUMBRANCES\b/i);
+      if (memoAt < 0) return [];
+      const memo = source.slice(memoAt).replace(/^[\s\S]*?\bMEMORANDUM\s+OF\s+ENCUMBRANCES\b/i, "");
+      let matches = [...memo.matchAll(/^\s*ENTRY\s+NO\.?\s*[:#]?\s*([A-Z0-9-]+)\b/gim)];
+      if (!matches.length) matches = [...memo.matchAll(/\bENTRY\s+NO\.?\s*[:#]?\s*([A-Z0-9-]+)\b/gi)];
+      if (!matches.length) {
+        return memo.trim() ? [{
+          entry_no: "",
+          text: memo.trim(),
+          status: "ACTIVE",
+          cancels: [],
+          technical_description: ""
+        }] : [];
+      }
+      const entries = matches.map((match, index) => {
+        const end = index + 1 < matches.length ? matches[index + 1].index : memo.length;
+        const text = memo.slice(match.index + match[0].length, end).replace(/^[\s:;.-]+|[\s:;.-]+$/g, "").replace(/\s+/g, " ");
+        const cancellation = text.match(/\bCANCELLATION\s+OF\s+ENTRY\s+NO\.?\s*([A-Z0-9-]+)\b/i);
+        let status = /\b(?:lis\s+pendens|adverse\s+claim|levy)\b/i.test(text) ? "LEGAL ALERT" : "ACTIVE";
+        if (status === "ACTIVE" && /\b(?:rule\s*74|ra\s*26|republic\s+act\s+no\.?\s*26)\b/i.test(text)) {
+          const dateMatch = text.match(/\b(?:dated|date|registered\s+on|entered\s+on)\s*:?\s*((?:\d{1,2}[/-]\d{1,2}[/-]\d{2,4})|(?:\d{4}-\d{1,2}-\d{1,2})|(?:[A-Z]+\s+\d{1,2},?\s+\d{4}))/i);
+          const entryDate = dateMatch ? new Date(dateMatch[1]) : null;
+          if (entryDate && Number.isFinite(entryDate.getTime()) &&
+              (Date.now() - entryDate.getTime()) > 730 * 24 * 60 * 60 * 1000) status = "EXPIRED";
+        }
+        let technicalDescription = "";
+        if (/\b(?:right[\s-]+of[\s-]+way|road\s+widening|technical\s+description|segregat(?:ed|ion))\b/i.test(text)) {
+          const tableDescription = convertTabularEtitles(text);
+          const start = text.search(/\b(?:beginning|commencing|starting)\s+at\b/i);
+          technicalDescription = tableDescription || (start >= 0 ? text.slice(start) : "");
+          if ((technicalDescription.match(/\bthence\b/gi) || []).length < 3) technicalDescription = "";
+        }
+        return {
+          entry_no: match[1],
+          text,
+          status,
+          cancels: cancellation ? [cancellation[1]] : [],
+          technical_description: technicalDescription
+        };
+      });
+      const cancelled = new Set(entries.flatMap((entry) => entry.cancels.map((number) => String(number).toLowerCase())));
+      entries.forEach((entry) => {
+        if (cancelled.has(String(entry.entry_no).toLowerCase())) entry.status = "CANCELLED";
+      });
+      return entries;
+    }
+
+    function renderEncumbrances(entries) {
+      const panel = document.getElementById("encumbrancePanel");
+      const body = document.getElementById("encumbranceBody");
+      if (!panel || !body) return;
+      scannedEncumbrances = Array.isArray(entries) ? entries : [];
+      body.replaceChildren();
+      panel.hidden = scannedEncumbrances.length === 0;
+      scannedEncumbrances.forEach((entry, index) => {
+        const row = document.createElement("tr");
+        const number = document.createElement("td");
+        number.textContent = entry.entry_no || entry.entryNo || "(not stated)";
+        row.appendChild(number);
+
+        const statusCell = document.createElement("td");
+        const badge = document.createElement("span");
+        badge.className = "encumbrance-status";
+        badge.dataset.status = String(entry.status || "ACTIVE").toUpperCase();
+        badge.textContent = badge.dataset.status;
+        statusCell.appendChild(badge);
+        row.appendChild(statusCell);
+
+        const details = document.createElement("td");
+        details.className = "encumbrance-entry-text";
+        details.textContent = entry.text || "";
+        row.appendChild(details);
+
+        const action = document.createElement("td");
+        const technical = entry.technical_description || entry.technicalDescription || "";
+        if (technical) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "secondary";
+          button.dataset.encumbranceIndex = String(index);
+          button.textContent = "Load into plotter";
+          action.appendChild(button);
+        } else {
+          action.textContent = "—";
+        }
+        row.appendChild(action);
+        body.appendChild(row);
+      });
     }
 
     const fileInput = document.getElementById("fileInput");
@@ -1689,7 +2294,7 @@
 
     function fmt(n) {
       const num = Number(n);
-      return Number.isFinite(num) ? num.toFixed(2) : "0.00";
+      return Number.isFinite(num) ? num.toFixed(4) : "0.0000";
     }
 
     function cleanCadText(str, fallback = "LABEL") {
@@ -1784,8 +2389,20 @@
       if (String(rawSegment || "").trim().toUpperCase() === UNSTATED_ADJOINING_LABEL) {
         return UNSTATED_ADJOINING_LABEL;
       }
-      const planRefPattern = /\b(?:LRA\s+)?(?:PCS|PSD|PSU|PSA|PLS|CAD|LRC)\s*[-\u2013\u2014]?\s*[A-Z0-9]+(?:[-/][A-Z0-9]+)*/gi;
-      const text = String(rawSegment || "")
+      const planRefPattern = /\b(?:LRA\s+)?(?:PCS|PSD|PSU|PSA|PLS|CAD|LRC|FLS|CSD|BSD|GSS|MSI)\s*[-\u2013\u2014]?\s*[A-Z0-9]+(?:[-/][A-Z0-9]+)*/gi;
+      const digitConfusables = {
+        O: "0", o: "0", Q: "0", q: "0", I: "1", l: "1",
+        Z: "2", z: "2", S: "5", s: "5", G: "6", g: "6", B: "8", b: "8"
+      };
+      const normalizedSegment = String(rawSegment || "").replace(
+        /\b((?:LRA\s+)?(?:PSD|PCS|CAD|PLS|PSU|FLS|CSD|BSD)\s*[-\u2013\u2014]\s*)(\d[A-Z0-9]*(?:\s*[-\u2013\u2014]\s*[A-Z0-9]+)*)(?![A-Z0-9])/gi,
+        (_match, prefix, tail) =>
+          prefix.replace(/\s*[-\u2013\u2014]\s*/g, "-") +
+          tail
+            .replace(/\s*[-\u2013\u2014]\s*/g, "-")
+            .replace(/[OQoIlZzSsGgBb]/g, (character) => digitConfusables[character])
+      );
+      const text = normalizedSegment
         .replace(/\(\s*(road(?:\s+lot(?:\s+[A-Z0-9-]+)?)?)\s*\)/gi, " $1 ")
         // Keep reference codes printed in parentheses, e.g. (LRA) on a plan number.
         .replace(/\(([^)]*)\)/g, " $1 ")
@@ -1824,7 +2441,7 @@
         ...planPhrases.map((phrase) => correctAdjoiningWords(phrase)),
         ...orderedPlanRefs
       ].filter(Boolean).join(" ");
-      return combined.length > 54 ? combined.slice(0, 51).trimEnd() + "..." : combined;
+      return combined;
     }
 
     const COMPASS_DIRECTION_PATTERN =
@@ -2104,7 +2721,8 @@
     }
 
     function parseTieLine(raw) {
-      const text = healOcrTitleText(raw).replace(/\s+/g, " ");
+      const tabular = convertTabularEtitles(raw);
+      const text = healOcrTitleText(tabular || raw).replace(/\s+/g, " ");
       const sentenceMatch = text.match(
         /(?:beginning|commencing|starting)\s+at\s+a\s+point\s+marked\s*["'\u201c\u201d]?\s*1\b([^;]{0,260})/i
       );
@@ -2185,7 +2803,8 @@
     }
 
     function parseLandTitle(raw) {
-      const normalizedFull = healOcrTitleText(raw)
+      const tabular = convertTabularEtitles(raw);
+      const normalizedFull = healOcrTitleText(tabular || raw)
         .replace(/\r\n?/g, "\n")
         .replace(/[ \t]+/g, " ")
         .replace(/\n\s*(?=(?:thence|then|thereafter|next|finally|lastly)\b)/gi, "; ")
@@ -2584,7 +3203,8 @@
       const nLegs = legs.length;
       if (!nLegs) return mapped;
 
-      const text = healOcrTitleText(rawText)
+      const tabular = convertTabularEtitles(rawText);
+      const text = healOcrTitleText(tabular || rawText)
         .replace(/\r\n?/g, "\n")
         .replace(/[ \t]+/g, " ")
         .trim();
@@ -2711,6 +3331,90 @@
       return inside;
     }
 
+    function distanceToPolygonEdge(px, py, poly) {
+      let nearest = Infinity;
+      for (let i = 0; i < poly.length; i++) {
+        const a = poly[i];
+        const b = poly[(i + 1) % poly.length];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const lengthSquared = dx * dx + dy * dy;
+        const t = lengthSquared
+          ? Math.max(0, Math.min(1, ((px - a.x) * dx + (py - a.y) * dy) / lengthSquared))
+          : 0;
+        nearest = Math.min(nearest, Math.hypot(px - (a.x + t * dx), py - (a.y + t * dy)));
+      }
+      return nearest;
+    }
+
+    function findInteriorLabelPoint(poly) {
+      const bounds = poly.reduce((result, point) => ({
+        minX: Math.min(result.minX, point.x),
+        maxX: Math.max(result.maxX, point.x),
+        minY: Math.min(result.minY, point.y),
+        maxY: Math.max(result.maxY, point.y)
+      }), { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity });
+      const targetX = (bounds.minX + bounds.maxX) / 2;
+      const targetY = (bounds.minY + bounds.maxY) / 2;
+      let best = null;
+      let bestCenterDistance = Infinity;
+      const divisions = 80;
+      for (let ix = 0; ix <= divisions; ix++) {
+        const x = bounds.minX + (bounds.maxX - bounds.minX) * ix / divisions;
+        for (let iy = 0; iy <= divisions; iy++) {
+          const y = bounds.minY + (bounds.maxY - bounds.minY) * iy / divisions;
+          if (!pointInPolygon(x, y, poly)) continue;
+          const clearance = distanceToPolygonEdge(x, y, poly);
+          const centerDistance = Math.hypot(x - targetX, y - targetY);
+          if (
+            !best ||
+            clearance > best.clearance + 1e-9 ||
+            (Math.abs(clearance - best.clearance) <= 1e-9 &&
+              centerDistance < bestCenterDistance)
+          ) {
+            best = { x, y, clearance };
+            bestCenterDistance = centerDistance;
+          }
+        }
+      }
+      if (best) return best;
+      const area = computeSignedArea(poly);
+      if (Math.abs(area) > 1e-9) {
+        const orientation = area > 0 ? 1 : -1;
+        for (let i = 0; i < poly.length; i++) {
+          const a = poly[i];
+          const b = poly[(i + 1) % poly.length];
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const length = Math.hypot(dx, dy);
+          if (!length) continue;
+          const inward = { x: -orientation * dy / length, y: orientation * dx / length };
+          for (const fraction of [0.00001, 0.0001, 0.001, 0.01, 0.05]) {
+            const x = (a.x + b.x) / 2 + inward.x * length * fraction;
+            const y = (a.y + b.y) / 2 + inward.y * length * fraction;
+            if (pointInPolygon(x, y, poly)) {
+              return { x, y, clearance: distanceToPolygonEdge(x, y, poly) };
+            }
+          }
+        }
+      }
+      if (Math.abs(area) > 1e-9) {
+        let cx = 0, cy = 0;
+        for (let i = 0; i < poly.length; i++) {
+          const a = poly[i], b = poly[(i + 1) % poly.length];
+          const cross = a.x * b.y - b.x * a.y;
+          cx += (a.x + b.x) * cross;
+          cy += (a.y + b.y) * cross;
+        }
+        cx /= 6 * area;
+        cy /= 6 * area;
+        if (pointInPolygon(cx, cy, poly)) {
+          return { x: cx, y: cy, clearance: distanceToPolygonEdge(cx, cy, poly) };
+        }
+      }
+      return { x: poly[0].x, y: poly[0].y, clearance: 0 };
+    }
+
     function readableParallelAngleDeg(dx, dy) {
       let deg = (Math.atan2(dy, dx) * 180) / Math.PI;
       if (deg > 90) deg -= 180;
@@ -2719,8 +3423,14 @@
     }
 
     function getObbCorners(lbl, padFactor = 1.18) {
-      const halfW = Math.max(lbl.height * 0.8, lbl.text.length * lbl.height * 0.31) * padFactor;
-      const halfH = lbl.height * 0.65 * padFactor;
+      const lines = lbl.textLines && lbl.textLines.length ? lbl.textLines : [lbl.text];
+      const widestLine = lines.reduce((widest, line) => line.length > widest.length ? line : widest, "");
+      const lineStep = lbl.height * 1.35;
+      const halfW = Math.max(
+        lbl.height * 0.6,
+        widestLine.length * lbl.height * 0.35
+      ) * padFactor;
+      const halfH = ((lines.length - 1) * lineStep + lbl.height) * 0.58 * padFactor;
       const rad = ((lbl.angle || 0) * Math.PI) / 180;
       const cos = Math.cos(rad);
       const sin = Math.sin(rad);
@@ -3026,22 +3736,821 @@
       });
     }
 
-    function drawPreview(vertices, labels, scaleText = "1:100", tie = null) {
+    function drawFullGeSheet(ctx, drawing, scaleText) {
+      const canvas = ctx.canvas;
+      const width = canvas.width;
+      const height = canvas.height;
+      const metadata = geMetadataValues();
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, width, height);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#c62828";
+      ctx.strokeRect(7, 7, width - 14, height - 14);
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = "#16803c";
+      ctx.strokeRect(14, 14, width - 28, height - 28);
+
+      const text = (value, x, y, size, color, align = "left", weight = "normal") => {
+        ctx.fillStyle = color;
+        ctx.textAlign = align;
+        ctx.textBaseline = "middle";
+        ctx.font = `${weight} ${size}px Arial, sans-serif`;
+        ctx.fillText(String(value || ""), x, y, 170);
+      };
+      const tableLeft = 22;
+      const tableTop = 25;
+      const tableWidth = width * 0.39;
+      const tableHeight = 132;
+      const tableDataTop = tableTop + (currentState.tie ? 59 : 48);
+      const previewRowHeight = Math.min(
+        12,
+        Math.max(4, (tableHeight - (tableDataTop - tableTop) - 5) /
+          Math.max(currentState.legs.length, 1))
+      );
+      ctx.strokeStyle = "#c62828";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(tableLeft, tableTop, tableWidth, tableHeight);
+      text("TECHNICAL DESCRIPTION", tableLeft + 6, tableTop + 9, 8, "#00a6c8", "left", "bold");
+      text("BOUNDARY", tableLeft + 6, tableTop + 22, 7, "#16803c", "left", "bold");
+      text("LINES", tableLeft + 8, tableTop + 35, 7, "#16803c", "left", "bold");
+      text("BEARINGS", tableLeft + tableWidth * 0.43, tableTop + 35, 7, "#16803c", "center", "bold");
+      text("DISTANCES", tableLeft + tableWidth - 8, tableTop + 35, 7, "#16803c", "right", "bold");
+      if (currentState.tie) {
+        text(`Tie lines from ${metadata.tieMonument || currentState.tie.monument || "MONUMENT"}`,
+          tableLeft + 6, tableTop + 47, 6, "#16803c", "left", "bold");
+      }
+      currentState.legs.forEach((leg, index) => {
+        const rowY = tableDataTop + index * previewRowHeight;
+        const rowFontSize = Math.max(3.5, Math.min(7, previewRowHeight * 0.62));
+        text(`${index + 1}-${index + 2}`, tableLeft + 8, rowY, rowFontSize, "#d4a900");
+        text(leg.cad || "", tableLeft + tableWidth * 0.43, rowY, rowFontSize, "#d4a900", "center");
+        text(`${Number(leg.dist || 0).toFixed(2)} m.`, tableLeft + tableWidth - 8, rowY, rowFontSize, "#d4a900", "right");
+      });
+
+      const plot = { x: width * 0.47, y: height * 0.18, w: width * 0.28, h: height * 0.52 };
+      const vertices = drawing.vertices || [];
+      if (vertices.length >= 3) {
+        const xs = vertices.map((point) => point.x);
+        const ys = vertices.map((point) => point.y);
+        const minX = Math.min(...xs), maxX = Math.max(...xs);
+        const minY = Math.min(...ys), maxY = Math.max(...ys);
+        const scale = Math.min(plot.w / Math.max(maxX - minX, 1e-6), plot.h / Math.max(maxY - minY, 1e-6));
+        const centerX = (minX + maxX) / 2, centerY = (minY + maxY) / 2;
+        const toSheet = (point) => ({
+          x: plot.x + plot.w / 2 + (point.x - centerX) * scale,
+          y: plot.y + plot.h / 2 - (point.y - centerY) * scale
+        });
+        ctx.strokeStyle = "#0000ff";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        vertices.forEach((point, index) => {
+          const mapped = toSheet(point);
+          if (!index) ctx.moveTo(mapped.x, mapped.y);
+          else ctx.lineTo(mapped.x, mapped.y);
+        });
+        ctx.closePath();
+        ctx.stroke();
+        ctx.save();
+        ctx.strokeStyle = "#808080";
+        ctx.setLineDash([4, 3]);
+        for (const segment of [...(drawing.adjacentSegments || []), ...(drawing.roadSegments || [])]) {
+          const a = toSheet(segment[0]), b = toSheet(segment[1]);
+          ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+        }
+        ctx.restore();
+        for (const circle of drawing.cornerCircles || []) {
+          const point = toSheet(circle);
+          ctx.beginPath(); ctx.strokeStyle = "#d4a900"; ctx.lineWidth = 1;
+          ctx.arc(point.x, point.y, Math.max(1.5, circle.radius * scale), 0, Math.PI * 2); ctx.stroke();
+        }
+        for (const label of drawing.labels || []) {
+          const point = toSheet(label);
+          ctx.save();
+          ctx.translate(point.x, point.y);
+          ctx.rotate(-(label.angle || 0) * Math.PI / 180);
+          const color = label.isPoint ? "#c62828" : label.isInside && label.isArea ? "#222" :
+            label.isInside || label.isAdjoining ? "#16803c" : "#222";
+          text(label.text, 0, 0, Math.max(5, Math.min(8, label.height * scale)), color, "center");
+          ctx.restore();
+        }
+      }
+
+      const blockX = width * 0.77;
+      const blockY = height * 0.20;
+      const blockW = width * 0.19;
+      const blockH = height * 0.60;
+      ctx.strokeStyle = "#c62828";
+      ctx.strokeRect(blockX, blockY, blockW, blockH);
+      const blockRows = [
+        ["PLAN", metadata.planType],
+        ["SUBJECT", document.getElementById("lotTitleInput").value],
+        ["CLAIMANT", metadata.claimant],
+        ["BARANGAY", metadata.barangay],
+        ["MUNICIPALITY", metadata.municipality],
+        ["PROVINCE", metadata.province],
+        ["AREA", document.getElementById("areaInput").value],
+        ["SCALE", scaleText],
+        ["GEODETIC", metadata.geName],
+        ["PRC ID", metadata.prcId],
+        ["PTR", metadata.ptrNo],
+        ["REGION", metadata.denrRegion],
+        ["OFFICE", metadata.office]
+      ];
+      blockRows.forEach(([label, value], index) => {
+        const y = blockY + 9 + index * ((blockH - 18) / blockRows.length);
+        text(label, blockX + 4, y, 5.5, "#16803c", "left", "bold");
+        text(value || "—", blockX + blockW - 4, y, 5.5, "#222", "right");
+      });
+      const scaleBarY = height * 0.81;
+      const scaleBarX = blockX + 6;
+      const scaleBarWidth = blockW - 12;
+      ctx.strokeStyle = "#222";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(scaleBarX, scaleBarY);
+      ctx.lineTo(scaleBarX + scaleBarWidth, scaleBarY);
+      const scaleTicks = [0, 10, 20, 30, 40, 50, 75, 100];
+      scaleTicks.forEach((value) => {
+        const x = scaleBarX + scaleBarWidth * value / 100;
+        ctx.moveTo(x, scaleBarY - 3);
+        ctx.lineTo(x, scaleBarY + 3);
+      });
+      ctx.stroke();
+      scaleTicks.forEach((label) => {
+        const x = scaleBarX + scaleBarWidth * label / 100;
+        text(label, x, scaleBarY - 7, 4.5, "#222", "center");
+      });
+      ctx.strokeStyle = "#c62828";
+      ctx.beginPath(); ctx.moveTo(width * 0.47, height * 0.76); ctx.lineTo(width * 0.96, height * 0.76); ctx.stroke();
+      text("NOTE:", 22, height * 0.76, 7, "#c62828", "left", "bold");
+      text(metadata.note1, 22, height * 0.80, 5.5, "#222");
+      text(metadata.note2, 22, height * 0.84, 5.5, "#222");
+      ctx.beginPath(); ctx.strokeStyle = "#16803c"; ctx.arc(width * 0.12, height * 0.91, 13, 0, Math.PI * 2); ctx.stroke();
+      text("GEP", width * 0.12, height * 0.91, 7, "#16803c", "center", "bold");
+      text("With my conformity", width * 0.42, height * 0.90, 6, "#222");
+      ctx.strokeStyle = "#c62828"; ctx.strokeRect(width * 0.72, height * 0.84, width * 0.24, height * 0.12);
+      text("VERIFICATION FEE", width * 0.84, height * 0.88, 6, "#c62828", "center", "bold");
+      ctx.strokeStyle = "#16803c";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(width * 0.48, height * 0.94);
+      ctx.lineTo(width * 0.72, height * 0.94);
+      ctx.stroke();
+      text("NORTH", width * 0.48, height * 0.90, 5.5, "#16803c", "left", "bold");
+      text("SOUTH", width * 0.72, height * 0.90, 5.5, "#16803c", "right", "bold");
+    }
+
+    function buildGeSheetDrawing(drawing, scaleDenominator, outputMode) {
+      const vertices = drawing.vertices || [];
+      const bounds = {
+        minX: Math.min(...vertices.map((point) => point.x)),
+        maxX: Math.max(...vertices.map((point) => point.x)),
+        minY: Math.min(...vertices.map((point) => point.y)),
+        maxY: Math.max(...vertices.map((point) => point.y))
+      };
+      const center = {
+        x: (bounds.minX + bounds.maxX) / 2,
+        y: (bounds.minY + bounds.maxY) / 2
+      };
+      const s = scaleDenominator / 1000;
+      const metadata = geMetadataValues();
+      const lotName = document.getElementById("lotTitleInput").value.trim() || "LOT_1";
+      const planRef = document.getElementById("planRefInput").value.trim();
+      const titleMeta = currentState.meta || {};
+      const area = document.getElementById("areaInput").value.trim() ||
+        `AREA = ${computeTraverseArea(currentState.legs).toFixed(2)} SQ.M.`;
+      const tie = currentState.tie || null;
+      const entities = [];
+      const layers = [
+        ["LOT", 5], ["Mons", 2], ["LotCorner", 1], ["ADJ-LOT", 8],
+        ["$LOTNO", 3], ["lot-area", 7], ["Txt-Tab", 1],
+        ["BL-FORM-LINES", 1], ["BL-FORM-TEXT", 3], ["BL-FORM-ATT", 7]
+      ];
+      const pt = (u, v) => ({ x: center.x + u * s, y: center.y + v * s });
+      const addEntity = (entity) => entities.push(entity);
+      const addLine = (a, b, layer, color, dashed = false) => {
+        addEntity({ type: "LINE", a, b, layer, color, dashed });
+      };
+      const addLocalLine = (u1, v1, u2, v2, layer, color, dashed = false) => {
+        addLine(pt(u1, v1), pt(u2, v2), layer, color, dashed);
+      };
+      const addRect = (left, bottom, right, top, layer, color) => {
+        addLocalLine(left, bottom, right, bottom, layer, color);
+        addLocalLine(right, bottom, right, top, layer, color);
+        addLocalLine(right, top, left, top, layer, color);
+        addLocalLine(left, top, left, bottom, layer, color);
+      };
+      const addText = (x, y, value, layer, color, height, align = "MC", angle = 0) => {
+        const text = String(value == null ? "" : value).replace(/[;\r\n\t]+/g, " ").trim();
+        if (!text) return;
+        addEntity({
+          type: "TEXT", ...pt(x, y), text, height: height * s, angle,
+          align, layer, color
+        });
+      };
+      const addLocalCircle = (x, y, radius, layer, color) => {
+        addEntity({ type: "CIRCLE", ...pt(x, y), radius: radius * s, layer, color });
+      };
+      const addSolid = (left, bottom, right, top, layer, color) => {
+        addEntity({
+          type: "SOLID",
+          points: [
+            pt(left, bottom), pt(left, top), pt(right, top), pt(right, bottom)
+          ],
+          layer,
+          color
+        });
+      };
+      const bearingForTable = (leg) => {
+        const degrees = Math.trunc(Number(leg.deg) || 0);
+        const minutes = String(Math.trunc(Number(leg.min) || 0)).padStart(2, "0");
+        const seconds = Number(leg.sec) || 0;
+        return `${leg.ns} ${degrees}%%d ${minutes}'${seconds ? ` ${String(Math.trunc(seconds)).padStart(2, "0")}"` : ""} ${leg.ew}`;
+      };
+
+      addEntity({
+        type: "POLYLINE", points: vertices, closed: true,
+        layer: "LOT", color: 5
+      });
+      for (const circle of drawing.cornerCircles || []) {
+        addEntity({
+          type: "CIRCLE", x: circle.x, y: circle.y, radius: circle.radius,
+          layer: "Mons", color: 2
+        });
+      }
+      for (const segment of [...(drawing.adjacentSegments || []), ...(drawing.roadSegments || [])]) {
+        addLine(segment[0], segment[1], "ADJ-LOT", 8, true);
+      }
+      for (const label of drawing.labels || []) {
+        const layer = label.isPoint ? "LotCorner" :
+          label.isAdjoining ? "ADJ-LOT" :
+            label.isArea ? "lot-area" :
+              label.isLotNumber ? "$LOTNO" :
+                label.isLegAnnotation ? "Txt-Tab" : "$LOTNO";
+        const color = label.isPoint ? 1 :
+          label.isAdjoining || label.isLotNumber ? 3 :
+            label.isArea ? 7 :
+              label.isLegAnnotation ? 2 : 7;
+        addEntity({
+          type: "TEXT", x: label.x, y: label.y, text: label.text,
+          height: label.height, angle: label.angle || 0, align: "MC",
+          layer, color
+        });
+      }
+      if (outputMode === "ge_sheet" &&
+          document.getElementById("showTieLine").checked && tie && tie.dist > 0) {
+        const start = vertices[0];
+        const azimuth = toAzimuthDeg(
+          tie.bearing.ns, tie.bearing.deg, tie.bearing.min, tie.bearing.sec, tie.bearing.ew
+        ) * Math.PI / 180;
+        const monument = {
+          x: start.x - tie.dist * Math.sin(azimuth),
+          y: start.y - tie.dist * Math.cos(azimuth)
+        };
+        addLine(monument, start, "Txt-Tab", 3, true);
+        addEntity({
+          type: "CIRCLE", x: monument.x, y: monument.y,
+          radius: 0.75 * s, layer: "Mons", color: 2
+        });
+        addEntity({
+          type: "TEXT", x: (monument.x + start.x) / 2, y: (monument.y + start.y) / 2,
+          text: `${bearingForTable(tie.bearing)} ${tie.dist.toFixed(2)} m.`,
+          height: 1.6 * s, angle: 0, align: "MC", layer: "Txt-Tab", color: 3
+        });
+      }
+
+      if (outputMode === "ge_sheet") {
+        addRect(-207, -215, 328.5, 211, "BL-FORM-LINES", 1);
+        addRect(-191.5, -191.5, 313, 191.5, "BL-FORM-LINES", 1);
+        addRect(-190, -190, 311.5, 190, "BL-FORM-LINES", 3);
+        addText(-190, 193.9, "L M B  Form No. GSD C-1A (Revised 2022)", "BL-FORM-TEXT", 3, 2.3, "ML");
+
+        addLocalLine(-190, 0, -184, 0, "BL-FORM-LINES", 1);
+        addLocalLine(-187, -3, -187, 3, "BL-FORM-LINES", 1);
+        addText(-189, 1, `${Math.round(center.y).toLocaleString()} N`, "BL-FORM-TEXT", 3, 1.3, "ML");
+        addLocalLine(-190, 0, -184, 0, "BL-FORM-LINES", 1);
+        addLocalLine(0, -190, 0, -184, "BL-FORM-LINES", 1);
+        addLocalLine(0, 184, 0, 190, "BL-FORM-LINES", 1);
+        addLocalLine(184, 0, 190, 0, "BL-FORM-LINES", 1);
+        addLocalLine(-0.7, -188.9, -0.7, -181, "BL-FORM-TEXT", 3);
+        addText(-0.7, -188.9, `${Math.round(center.x).toLocaleString()} E`, "BL-FORM-TEXT", 3, 1.25, "MC", 90);
+
+        addLocalLine(190, -190, 190, 190, "BL-FORM-LINES", 8);
+        addLocalLine(197, -190, 197, 190, "BL-FORM-LINES", 8);
+        addLocalLine(193.5, -177.5, 193.5, 179.2, "BL-FORM-LINES", 1);
+        addLocalLine(190.8, 174.5, 193.5, 179.2, "BL-FORM-LINES", 1);
+        addLocalLine(196.2, 174.5, 193.5, 179.2, "BL-FORM-LINES", 1);
+        addLocalLine(190.8, -172.8, 193.5, -177.5, "BL-FORM-LINES", 1);
+        addLocalLine(196.2, -172.8, 193.5, -177.5, "BL-FORM-LINES", 1);
+        addText(193.5, 180.8, "N", "BL-FORM-TEXT", 5, 2.5);
+        addText(193.5, -185.6, "S", "BL-FORM-TEXT", 5, 2.5);
+        addLocalLine(-1.5, 0, 1.5, 0, "BL-FORM-LINES", 1);
+        addLocalLine(0, -1.5, 0, 1.5, "BL-FORM-LINES", 1);
+
+        if (document.getElementById("showTitleBlock").checked) {
+          const tableLeft = -190;
+          const tableRight = -130;
+          const col1 = -178.5;
+          const col2 = -153.5;
+          const tableTop = 190;
+          const headerBottom = 183.5;
+          const boundaryBottom = 178.5;
+          const columnsBottom = 173.5;
+          const rowStep = 4;
+          const tieRows = tie && tie.bearing && Number.isFinite(tie.dist) ? 4 : 0;
+          const tableBottom = columnsBottom - (currentState.legs.length + tieRows) * rowStep;
+          addRect(tableLeft, tableBottom, tableRight, tableTop, "Txt-Tab", 1);
+          [headerBottom, boundaryBottom, columnsBottom].forEach((y) =>
+            addLocalLine(tableLeft, y, tableRight, y, "Txt-Tab", 1)
+          );
+          addLocalLine(col1, boundaryBottom, col1, tableBottom, "Txt-Tab", 1);
+          addLocalLine(col2, boundaryBottom, col2, tableBottom, "Txt-Tab", 1);
+          for (let row = 1; row < currentState.legs.length + tieRows; row++) {
+            const y = columnsBottom - row * rowStep;
+            addLocalLine(tableLeft, y, tableRight, y, "Txt-Tab", 1);
+          }
+          addText(-160, 186.7, "TECHNICAL DESCRIPTION", "Txt-Tab", 4, 2.5);
+          addText(-189, 181, lotName || "BOUNDARY", "Txt-Tab", 3, 2, "ML");
+          addText((tableLeft + col1) / 2, 176, "LINES", "Txt-Tab", 3, 1.8);
+          addText((col1 + col2) / 2, 176, "BEARINGS", "Txt-Tab", 3, 1.8);
+          addText((col2 + tableRight) / 2, 176, "DISTANCES", "Txt-Tab", 3, 1.8);
+          currentState.legs.forEach((leg, index) => {
+            const y = columnsBottom - (index + 0.5) * rowStep;
+            const next = index === currentState.legs.length - 1 ? 1 : index + 2;
+            addText((tableLeft + col1) / 2, y, `${index + 1}-${next}`, "Txt-Tab", 2, 1.8);
+            addText((col1 + col2) / 2, y, bearingForTable(leg), "Txt-Tab", 2, 1.8);
+            addText((col2 + tableRight) / 2, y, `${leg.dist.toFixed(2)} m.`, "Txt-Tab", 2, 1.8);
+          });
+          if (tieRows) {
+            const y0 = columnsBottom - currentState.legs.length * rowStep;
+            addText(-189, y0 - 1.5, `Tie lines from ${metadata.tieMonument || tie.monument || "MONUMENT"}`,
+              "Txt-Tab", 3, 1.65, "ML");
+            addText(-189, y0 - 5.5, `to Cor Marked "1" ${lotName}`, "Txt-Tab", 3, 1.65, "ML");
+            addText((tableLeft + col1) / 2, y0 - 9.5, "LOT NO.", "Txt-Tab", 3, 1.5);
+            addText((col1 + col2) / 2, y0 - 9.5, "BEARINGS", "Txt-Tab", 3, 1.5);
+            addText((col2 + tableRight) / 2, y0 - 9.5, "DISTANCES", "Txt-Tab", 3, 1.5);
+            addText((tableLeft + col1) / 2, y0 - 13.5, "BDRY", "Txt-Tab", 2, 1.7);
+            addText((col1 + col2) / 2, y0 - 13.5, bearingForTable(tie.bearing), "Txt-Tab", 2, 1.7);
+            addText((col2 + tableRight) / 2, y0 - 13.5, `${tie.dist.toFixed(2)} m.`, "Txt-Tab", 2, 1.7);
+          }
+        }
+
+        addText(-179.2, -146.7, "NOTE:", "BL-FORM-TEXT", 4, 2.2, "ML");
+        addText(-175.4, -150.7, metadata.note1, "BL-FORM-TEXT", 3, 1.35, "ML");
+        addText(-175.4, -154.4, metadata.note2, "BL-FORM-TEXT", 3, 1.35, "ML");
+        addText(127, -137, "With my conformity", "BL-FORM-TEXT", 3, 1.9, "ML");
+        addLocalLine(127, -142, 190, -142, "BL-FORM-LINES", 3);
+        addText(158.5, -145.3, "Land Owner", "BL-FORM-TEXT", 3, 1.6);
+        addText(158.5, -150, "(FOR SIMPLE SUBDIVISION ONLY)", "BL-FORM-TEXT", 3, 1.15);
+        addRect(127, -190, 190, -159, "BL-FORM-LINES", 3);
+        addText(158.5, -162.5, "VERIFICATION FEE", "BL-FORM-TEXT", 3, 2);
+        ["Paid Under", "O.R. No.", "Date:", "Lot/s", "Corners"].forEach((value, index) =>
+          addText(130, -168 - index * 4, value, "BL-FORM-TEXT", 3, 1.5, "ML")
+        );
+
+        addText(-206, -195, "Printed for the exclusive use by:", "BL-FORM-TEXT", 1, 1.5, "ML");
+        addLocalCircle(-184.5, -203, 7, "BL-FORM-LINES", 2);
+        addLocalCircle(-184.5, -203, 5.4, "BL-FORM-LINES", 2);
+        addLocalLine(-190, -203, -179, -203, "BL-FORM-LINES", 2);
+        addLocalLine(-184.5, -208.5, -184.5, -197.5, "BL-FORM-LINES", 2);
+        addText(-165, -198.4, "GEODETIC ENGINEERS OF THE PHILIPPINES, INC.", "BL-FORM-TEXT", 2, 1.5, "ML");
+        addText(-165, -203, "43 Mariveles Street, Sta Mesa Heights", "BL-FORM-TEXT", 1, 1.4, "ML");
+        addText(-165, -207, "Quezon City, Philippines", "BL-FORM-TEXT", 1, 1.4, "ML");
+        addText(-165, -211, "Authorized by the Lands Management Bureau", "BL-FORM-TEXT", 1, 1.4, "ML");
+
+        const topFields = [
+          "ORIGINAL SURVEY NO.", "CAD / PLS / GSS NO.", "LOT NO.", "PATENT NO.",
+          "DECREE NO.", "LRC REC. NO.", "OCT NO.", "TCT NO."
+        ];
+        topFields.forEach((label, index) => {
+          const y = 185 - index * 3.2;
+          addText(198, y, label, "BL-FORM-TEXT", 3, 1.35, "ML");
+          addLocalLine(251, y - 0.8, 310, y - 0.8, "BL-FORM-LINES", 3);
+          const value = label === "CAD / PLS / GSS NO." ? planRef :
+            label === "LOT NO." ? lotName :
+              label === "TCT NO." ? titleMeta.titleNo || "" : "";
+          if (value) {
+            const valueHeight = Math.min(1.35, 90 / Math.max(String(value).length * 0.68, 1));
+            addText(309, y, value, "BL-FORM-ATT", 7, valueHeight, "MR");
+          }
+        });
+        addLocalLine(197, 158.55, 311.5, 158.55, "BL-FORM-LINES", 4);
+        addText(254, 149.7, metadata.planType, "BL-FORM-ATT", 4, 3.6);
+        addText(254, 142.7, "PLAN OF LAND", "BL-FORM-TEXT", 6, 5.5);
+        addText(198, 125.55, "AS SURVEYED FOR", "BL-FORM-TEXT", 3, 2, "ML");
+        addText(254, 118.45, metadata.claimant, "BL-FORM-ATT", 5, 2.7);
+        addText(198, 110.7, "SITUATED IN THE", "BL-FORM-TEXT", 3, 1.8, "ML");
+        [
+          ["URBAN CODE", metadata.urbanCode, 104.1],
+          ["BARANGAY OF", metadata.barangay, 99.3],
+          ["MUN. / CITY OF", metadata.municipality, 94.5],
+          ["PROVINCE OF", metadata.province, 89.7],
+          ["ISLAND OF", metadata.island, 84.9],
+          ["CONTAINING AN AREA OF", area.replace(/^AREA\s*=\s*/i, "").replace(/\s*SQ\.?\s*M\.?$/i, ""), 80.1],
+          ["PPCS - TM/PRS 92 ZONE NO.:", "", 75.3],
+          ["BEARINGS :", "TRUE", 70.5],
+          ["SCALE 1:", String(scaleDenominator), 65.7]
+        ].forEach(([label, value, y]) => {
+          addText(198, y, label, "BL-FORM-TEXT", 3, 1.45, "ML");
+          addText(310, y, value, "BL-FORM-ATT", 4, 1.55, "MR");
+        });
+
+        const ticks = [0, 10, 20, 30, 40, 50, 75, 100];
+        for (let index = 0; index < ticks.length - 1; index++) {
+          addSolid(204.25 + ticks[index], 54.18, 204.25 + ticks[index + 1], 56.18,
+            "BL-FORM-LINES", index % 2 ? 7 : 2);
+        }
+        addRect(204.25, 54.18, 304.25, 56.18, "BL-FORM-LINES", 3);
+        ticks.forEach((tick) => {
+          const x = 204.25 + tick;
+          addLocalLine(x, 54.18, x, 57, "BL-FORM-LINES", 3);
+          addText(x, 58.2, Number((tick * s).toFixed(2)).toString(), "BL-FORM-TEXT", 3, 1.35);
+        });
+        addText(254, 49.9, "I HEREBY CERTIFY THAT THIS PLAN IS PREPARED", "BL-FORM-TEXT", 3, 1.45);
+        addText(254, 45.9, "IN ACCORDANCE WITH THE PROVISIONS OF RA 8560.", "BL-FORM-TEXT", 3, 1.45);
+        addText(198, 40, `Date of Survey: ${metadata.surveyDate}`, "BL-FORM-ATT", 3, 1.45, "ML");
+        addText(254, 28, metadata.geName, "BL-FORM-ATT", 4, 2.1);
+        addText(254, 24.5, "Geodetic Engineer", "BL-FORM-TEXT", 5, 1.6);
+        addText(198, 19.8, `PRC ID No. ${metadata.prcId}   Date ${metadata.prcDate}`, "BL-FORM-ATT", 3, 1.35, "ML");
+        addText(198, 15.8, `PTR No. ${metadata.ptrNo}   Date ${metadata.ptrDate}`, "BL-FORM-ATT", 3, 1.35, "ML");
+        addText(198, 11.8, `TIN No. ${metadata.tin}`, "BL-FORM-ATT", 3, 1.35, "ML");
+        addLocalLine(197, 7.5, 311.5, 7.5, "BL-FORM-LINES", 3);
+
+        addLocalLine(197, -16, 311.5, -16, "BL-FORM-LINES", 3);
+        addLocalLine(197, -18, 311.5, -18, "BL-FORM-LINES", 3);
+        addText(254, -23, "Republic of the Philippines", "BL-FORM-TEXT", 3, 1.7);
+        addText(254, -27, "Department of Environment and Natural Resources", "BL-FORM-TEXT", 3, 1.45);
+        addText(254, -31, metadata.denrRegion, "BL-FORM-ATT", 4, 1.8);
+        addText(254, -35, metadata.office, "BL-FORM-ATT", 4, 1.8);
+        addText(254, -39, "Surveys and Mapping Division", "BL-FORM-TEXT", 3, 1.5);
+        addText(198, -46, "Recommended for approval:", "BL-FORM-TEXT", 3, 1.45, "ML");
+        addText(254, -54, metadata.assistantChief, "BL-FORM-ATT", 4, 1.8);
+        addText(254, -58, metadata.assistantChiefTitle, "BL-FORM-ATT", 3, 1.3);
+        addText(198, -66, "Approved:", "BL-FORM-TEXT", 3, 1.45, "ML");
+        addText(198, -71, "Date Approved:", "BL-FORM-TEXT", 3, 1.35, "ML");
+        addText(254, -79, metadata.chiefName, "BL-FORM-ATT", 4, 1.8);
+        addText(254, -83, metadata.chiefTitle, "BL-FORM-ATT", 3, 1.3);
+        addLocalLine(197, -88.7, 311.5, -88.7, "BL-FORM-LINES", 3);
+
+        const subTop = -91.8;
+        const subBottom = -156.1;
+        addRect(197, subBottom, 311.5, subTop, "BL-FORM-LINES", 3);
+        const subCols = [222, 246, 270, 291];
+        subCols.forEach((x) => addLocalLine(x, subBottom, x, subTop, "BL-FORM-LINES", 3));
+        const subHeaderBottom = -101;
+        addLocalLine(197, subHeaderBottom, 311.5, subHeaderBottom, "BL-FORM-LINES", 3);
+        addText(209.5, -96, "Date Submitted / Re-submitted", "BL-FORM-TEXT", 2, 1.15);
+        addText(234, -96, "Date Returned", "BL-FORM-TEXT", 2, 1.15);
+        addText(258, -96, "Remarks", "BL-FORM-TEXT", 2, 1.15);
+        addText(301, -96, "Documents Received by:", "BL-FORM-TEXT", 2, 1.15);
+        [
+          "Position verified by", "Projected on P.M.", "Field Notes checked by:",
+          "Traverse Computation checked by:", "Astronomical Computation checked by:",
+          "Lot Data Computation checked by:", "Plotted / Inked by:", "Traced by:",
+          "Checked and Verified by:"
+        ].forEach((label, index) => {
+          const y = -106 - index * 4.6;
+          addText(199, y, label, "BL-FORM-TEXT", 3, 1.25, "ML");
+          addLocalLine(243, y - 1.6, 310, y - 1.6, "BL-FORM-LINES", 3);
+        });
+        addLocalLine(197, -148, 311.5, -148, "BL-FORM-LINES", 3);
+        addText(254, -152, "ADDITIONAL INFORMATION AFTER DATE OF APPROVAL", "BL-FORM-TEXT", 2, 1.4);
+      }
+
+      return { mode: outputMode, scale: scaleDenominator, center, entities, layers };
+    }
+
+    function drawGeGeometryPreview(ctx, geometry, scaleText) {
+      const canvas = ctx.canvas;
+      const colors = {
+        1: "#d62828", 2: "#d0a800", 3: "#18803b", 4: "#00a8c8",
+        5: "#1649d8", 6: "#c33ca8", 7: "#20242a", 8: "#858585", 9: "#777777"
+      };
+      const points = [];
+      for (const entity of geometry.entities) {
+        if (entity.type === "LINE") points.push(entity.a, entity.b);
+        else if (entity.type === "POLYLINE") points.push(...entity.points);
+        else if (entity.type === "CIRCLE") {
+          points.push(
+            { x: entity.x - entity.radius, y: entity.y - entity.radius },
+            { x: entity.x + entity.radius, y: entity.y + entity.radius }
+          );
+        } else if (entity.type === "TEXT") {
+          const width = Math.max(entity.height, entity.text.length * entity.height * 0.68);
+          points.push(
+            { x: entity.x - width / 2, y: entity.y - entity.height },
+            { x: entity.x + width / 2, y: entity.y + entity.height }
+          );
+        } else if (entity.type === "SOLID") points.push(...entity.points);
+      }
+      if (!points.length) return;
+      let minX = Math.min(...points.map((point) => point.x));
+      let maxX = Math.max(...points.map((point) => point.x));
+      let minY = Math.min(...points.map((point) => point.y));
+      let maxY = Math.max(...points.map((point) => point.y));
+      if (minX === maxX) { minX -= 1; maxX += 1; }
+      if (minY === maxY) { minY -= 1; maxY += 1; }
+      const padding = 18;
+      const scale = Math.min(
+        (canvas.width - padding * 2) / (maxX - minX),
+        (canvas.height - padding * 2) / (maxY - minY)
+      ) * previewViewState.zoom;
+      const centerX = (minX + maxX) / 2;
+      const centerY = (minY + maxY) / 2;
+      const toPx = (point) => ({
+        x: canvas.width / 2 + (point.x - centerX) * scale + previewViewState.panX,
+        y: canvas.height / 2 - (point.y - centerY) * scale + previewViewState.panY
+      });
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      for (const entity of geometry.entities) {
+        const color = colors[entity.color] || "#20242a";
+        ctx.strokeStyle = color;
+        ctx.fillStyle = color;
+        ctx.lineWidth = entity.layer === "LOT" ? 1.5 : 1;
+        if (entity.type === "LINE") {
+          const a = toPx(entity.a), b = toPx(entity.b);
+          ctx.setLineDash(entity.dashed ? [4, 3] : []);
+          ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+        } else if (entity.type === "POLYLINE") {
+          ctx.setLineDash([]);
+          ctx.beginPath();
+          entity.points.forEach((point, index) => {
+            const px = toPx(point);
+            if (!index) ctx.moveTo(px.x, px.y);
+            else ctx.lineTo(px.x, px.y);
+          });
+          if (entity.closed) ctx.closePath();
+          ctx.stroke();
+        } else if (entity.type === "CIRCLE") {
+          const center = toPx(entity);
+          ctx.setLineDash([]);
+          ctx.beginPath();
+          ctx.arc(center.x, center.y, Math.max(0.7, entity.radius * scale), 0, Math.PI * 2);
+          ctx.stroke();
+        } else if (entity.type === "SOLID") {
+          ctx.setLineDash([]);
+          ctx.beginPath();
+          entity.points.forEach((point, index) => {
+            const px = toPx(point);
+            if (!index) ctx.moveTo(px.x, px.y);
+            else ctx.lineTo(px.x, px.y);
+          });
+          ctx.closePath(); ctx.fill();
+        } else if (entity.type === "TEXT") {
+          const p = toPx(entity);
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          ctx.rotate(-(entity.angle || 0) * Math.PI / 180);
+          ctx.font = `${Math.max(1, entity.height * scale)}px Consolas, monospace`;
+          const align = entity.align || "MC";
+          ctx.textAlign = align.endsWith("L") ? "left" : align.endsWith("R") ? "right" : "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(entity.text, 0, 0);
+          ctx.restore();
+        }
+      }
+      ctx.setLineDash([]);
+      ctx.save();
+      ctx.fillStyle = "#64748b";
+      ctx.textAlign = "right";
+      ctx.font = "11px Consolas, monospace";
+      ctx.fillText(`${scaleText} | ${Math.round(previewViewState.zoom * 100)}%`, canvas.width - 10, canvas.height - 8);
+      ctx.restore();
+    }
+
+    function fitGeSheetScale(vertices, preferredScale) {
+      const standards = [100, 200, 300, 400, 500, 1000, 1500, 2000];
+      const xs = vertices.map((point) => point.x);
+      const ys = vertices.map((point) => point.y);
+      const halfWidth = (Math.max(...xs) - Math.min(...xs)) / 2;
+      const halfHeight = (Math.max(...ys) - Math.min(...ys)) / 2;
+      const fits = (denominator) =>
+        halfWidth <= 170 * denominator / 1000 &&
+        halfHeight <= 170 * denominator / 1000;
+      return standards.find((denominator) =>
+        denominator >= preferredScale && fits(denominator)
+      ) || standards.find(fits) || standards[standards.length - 1];
+    }
+
+    function dashedLineSegments(a, b, scale) {
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const length = Math.hypot(dx, dy);
+      if (length <= 1e-8) return [];
+      const dash = Math.max(0.12, scale * 2.5);
+      const gap = Math.max(0.08, scale * 1.25);
+      const result = [];
+      for (let distance = 0; distance < length; distance += dash + gap) {
+        const endDistance = Math.min(length, distance + dash);
+        result.push([
+          { x: a.x + dx * distance / length, y: a.y + dy * distance / length },
+          { x: a.x + dx * endDistance / length, y: a.y + dy * endDistance / length }
+        ]);
+      }
+      return result;
+    }
+
+    function buildGeScrFromEntities(geometry) {
+      const commands = [
+        "_CMDECHO", "0", "_OSMODE", "0", "_ORTHOMODE", "0",
+        "_AUNITS", "4", "_AUPREC", "4", "_LUNITS", "2", "_LUPREC", "4",
+        "_INSUNITS", "6",
+        "-STYLE", "GE_ROMANS", "romans.shx", "0", "1", "0", "N", "N", "N"
+      ];
+      for (const [layer, color] of geometry.layers) {
+        commands.push("-LAYER", "N", layer, "C", String(color), layer, "");
+      }
+      const emitLine = (a, b) => commands.push(
+        "_LINE", `${fmt(a.x)},${fmt(a.y)}`, `${fmt(b.x)},${fmt(b.y)}`, ""
+      );
+      for (const entity of geometry.entities) {
+        commands.push("-LAYER", "S", entity.layer, "");
+        commands.push("_COLOR", String(entity.color));
+        if (entity.type === "LINE") {
+          const segments = entity.dashed
+            ? dashedLineSegments(entity.a, entity.b, geometry.scale / 1000)
+            : [[entity.a, entity.b]];
+          segments.forEach(([a, b]) => emitLine(a, b));
+        } else if (entity.type === "POLYLINE") {
+          if (!entity.points.length) continue;
+          commands.push("_PLINE", `${fmt(entity.points[0].x)},${fmt(entity.points[0].y)}`);
+          entity.points.slice(1).forEach((point) =>
+            commands.push(`${fmt(point.x)},${fmt(point.y)}`)
+          );
+          if (entity.closed) commands.push("C");
+          commands.push("");
+        } else if (entity.type === "CIRCLE") {
+          commands.push("_CIRCLE", `${fmt(entity.x)},${fmt(entity.y)}`, fmt(entity.radius), "");
+        } else if (entity.type === "SOLID") {
+          const [p1, p2, p3, p4] = entity.points;
+          commands.push(
+            "_SOLID",
+            `${fmt(p1.x)},${fmt(p1.y)}`,
+            `${fmt(p2.x)},${fmt(p2.y)}`,
+            `${fmt(p4.x)},${fmt(p4.y)}`,
+            `${fmt(p3.x)},${fmt(p3.y)}`,
+            ""
+          );
+        } else if (entity.type === "TEXT") {
+          const alignment = entity.align === "ML" || entity.align === "MR"
+            ? entity.align
+            : "MC";
+          const text = String(entity.text).replace(/[;\r\n]+/g, " ");
+          commands.push(
+            "_TEXT", "_J", `_${alignment}`,
+            `${fmt(entity.x)},${fmt(entity.y)}`,
+            Number(entity.height).toFixed(4),
+            Number(entity.angle || 0).toFixed(2),
+            text
+          );
+        }
+        commands.push("_COLOR", "ByLayer");
+      }
+      commands.push("_COLOR", "ByLayer", "_CMDECHO", "1", "_ZOOM", "_E", "");
+      return commands.join("\n");
+    }
+
+    function buildGeGeometryDxf(geometry) {
+      const out = [];
+      const push = (...values) => out.push(...values);
+      const dxfLayers = geometry.layers.map(([name, color]) => [name, color, "CONTINUOUS"]);
+      push(
+        "0", "SECTION", "2", "HEADER",
+        "9", "$ACADVER", "1", "AC1015",
+        "9", "$INSUNITS", "70", "6",
+        "9", "$AUNITS", "70", "4",
+        "9", "$AUPREC", "70", "4",
+        "9", "$LUNITS", "70", "2",
+        "9", "$LUPREC", "70", "4",
+        "0", "ENDSEC",
+        "0", "SECTION", "2", "TABLES",
+        "0", "TABLE", "2", "LTYPE", "70", "2",
+        "0", "LTYPE", "2", "CONTINUOUS", "70", "0", "3", "Solid line",
+        "72", "65", "73", "0", "40", "0",
+        "0", "LTYPE", "2", "HIDDEN", "70", "0", "3", "Hidden __ __ __",
+        "72", "65", "73", "2", "40", "0.5", "49", "-0.25", "74", "0", "49", "0.25", "74", "0",
+        "0", "ENDTAB",
+        "0", "TABLE", "2", "LAYER", "70", String(dxfLayers.length)
+      );
+      dxfLayers.forEach(([name, color, linetype]) => {
+        push("0", "LAYER", "2", name, "70", "0", "62", String(color), "6", linetype);
+      });
+      push(
+        "0", "ENDTAB",
+        "0", "TABLE", "2", "STYLE", "70", "1",
+        "0", "STYLE", "2", "GE_ROMANS", "70", "0", "40", "0", "41", "1",
+        "50", "0", "71", "0", "42", "2.5", "3", "romans.shx", "4", "",
+        "0", "ENDTAB", "0", "ENDSEC",
+        "0", "SECTION", "2", "ENTITIES"
+      );
+      const addLine = (a, b, entity) => {
+        push(
+          "0", "LINE", "8", entity.layer,
+          "10", a.x.toFixed(4), "20", a.y.toFixed(4), "30", "0",
+          "11", b.x.toFixed(4), "21", b.y.toFixed(4), "31", "0",
+          "62", String(entity.color)
+        );
+      };
+      for (const entity of geometry.entities) {
+        if (entity.type === "LINE") {
+          const segments = entity.dashed
+            ? dashedLineSegments(entity.a, entity.b, geometry.scale / 1000)
+            : [[entity.a, entity.b]];
+          segments.forEach(([a, b]) => addLine(a, b, entity));
+        } else if (entity.type === "POLYLINE") {
+          push("0", "POLYLINE", "8", entity.layer, "66", "1", "70", entity.closed ? "1" : "0");
+          entity.points.forEach((point) =>
+            push(
+              "0", "VERTEX", "8", entity.layer,
+              "10", point.x.toFixed(4), "20", point.y.toFixed(4), "30", "0",
+              "62", String(entity.color)
+            )
+          );
+          push("0", "SEQEND");
+        } else if (entity.type === "CIRCLE") {
+          push(
+            "0", "CIRCLE", "8", entity.layer,
+            "10", entity.x.toFixed(4), "20", entity.y.toFixed(4), "30", "0",
+            "40", entity.radius.toFixed(4), "62", String(entity.color)
+          );
+        } else if (entity.type === "SOLID") {
+          const [p1, p2, p3, p4] = entity.points;
+          push(
+            "0", "SOLID", "8", entity.layer,
+            "10", p1.x.toFixed(4), "20", p1.y.toFixed(4), "30", "0",
+            "11", p2.x.toFixed(4), "21", p2.y.toFixed(4), "31", "0",
+            "12", p4.x.toFixed(4), "22", p4.y.toFixed(4), "32", "0",
+            "13", p3.x.toFixed(4), "23", p3.y.toFixed(4), "33", "0",
+            "62", String(entity.color)
+          );
+        } else if (entity.type === "TEXT") {
+          const align = entity.align || "MC";
+          const horizontal = align.endsWith("L") ? "0" : align.endsWith("R") ? "2" : "1";
+          const vertical = align.startsWith("M") ? "2" : "0";
+          const text = String(entity.text).replace(/[\r\n]+/g, " ");
+          push(
+            "0", "TEXT", "8", entity.layer,
+            "10", entity.x.toFixed(4), "20", entity.y.toFixed(4), "30", "0",
+            "40", Number(entity.height).toFixed(4), "1", text,
+            "50", Number(entity.angle || 0).toFixed(2), "7", "GE_ROMANS",
+            "62", String(entity.color),
+            "72", horizontal, "73", vertical,
+            "11", entity.x.toFixed(4), "21", entity.y.toFixed(4), "31", "0"
+          );
+        }
+      }
+      push("0", "ENDSEC", "0", "EOF");
+      return out.join("\r\n");
+    }
+
+    function drawPreview(drawing, scaleText = "1:100") {
       const canvas = document.getElementById("previewCanvas");
       const ctx = canvas.getContext("2d");
-      previewRenderState = { vertices, labels, scaleText, tie };
+      drawing = drawing || { vertices: [], labels: [] };
+      const vertices = drawing.vertices || [];
+      const labels = drawing.labels || [];
+      previewRenderState = { drawing, scaleText };
       ctx.clearRect(0, 0, canvas.width, canvas.height);
 
       if (!vertices || vertices.length < 2) return;
+      if (drawing.geGeometry) {
+        drawGeGeometryPreview(ctx, drawing.geGeometry, scaleText);
+        return;
+      }
 
       let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-      for (const p of vertices) {
+      const allPoints = vertices.concat(
+        (drawing.cornerCircles || []).map((circle) => ({
+          x: circle.x - circle.radius,
+          y: circle.y - circle.radius
+        })),
+        (drawing.cornerCircles || []).map((circle) => ({
+          x: circle.x + circle.radius,
+          y: circle.y + circle.radius
+        })),
+        [
+          ...(drawing.adjacentSegments || []),
+          ...(drawing.roadSegments || []),
+          ...(drawing.tieSegments || []),
+          ...(drawing.centerSegments || []),
+          ...(document.getElementById("layerPreset").value === "ge_lmb"
+            ? []
+            : drawing.titleSegments || [])
+        ]
+          .flatMap((segment) => [segment[0], segment[1]])
+      );
+      for (const p of allPoints) {
         if (p.x < minX) minX = p.x;
         if (p.x > maxX) maxX = p.x;
         if (p.y < minY) minY = p.y;
         if (p.y > maxY) maxY = p.y;
       }
-      for (const l of labels) {
+      for (const l of labels.concat(
+        document.getElementById("layerPreset").value === "ge_lmb"
+          ? []
+          : drawing.titleTexts || []
+      )) {
         const corners = getObbCorners(l, 1.05);
         for (const c of corners) {
           if (c.x < minX) minX = c.x;
@@ -3049,12 +4558,6 @@
           if (c.y < minY) minY = c.y;
           if (c.y > maxY) maxY = c.y;
         }
-      }
-      if (tie) {
-        minX = Math.min(minX, tie.x1, tie.x2);
-        maxX = Math.max(maxX, tie.x1, tie.x2);
-        minY = Math.min(minY, tie.y1, tie.y2);
-        maxY = Math.max(maxY, tie.y1, tie.y2);
       }
 
       const pad = 36;
@@ -3070,7 +4573,7 @@
         py: canvas.height / 2 - (y - centerY) * scale + previewViewState.panY
       });
 
-      ctx.strokeStyle = "#38bdf8";
+      ctx.strokeStyle = "#0000ff";
       ctx.lineWidth = 2;
       ctx.beginPath();
       vertices.forEach((v, i) => {
@@ -3081,43 +4584,73 @@
       ctx.closePath();
       ctx.stroke();
 
-      if (tie) {
-        const a = toPx(tie.x1, tie.y1);
-        const b = toPx(tie.x2, tie.y2);
-        ctx.save();
-        ctx.strokeStyle = "#94a3b8";
-        ctx.lineWidth = 1.4;
-        ctx.setLineDash([6, 5]);
+      ctx.save();
+      ctx.strokeStyle = "#ff0000";
+      ctx.lineWidth = 1;
+      for (const segment of drawing.centerSegments || []) {
+        const a = toPx(segment[0].x, segment[0].y);
+        const b = toPx(segment[1].x, segment[1].y);
         ctx.beginPath();
         ctx.moveTo(a.px, a.py);
         ctx.lineTo(b.px, b.py);
         ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.fillStyle = "#cbd5e1";
-        ctx.beginPath();
-        ctx.arc(a.px, a.py, 3.2, 0, Math.PI * 2);
-        ctx.fill();
-        if (tie.label) {
-          ctx.font = "10px Consolas, monospace";
-          ctx.textAlign = "center";
-          ctx.fillText(tie.label, a.px, a.py - 8);
-        }
-        ctx.restore();
       }
+      ctx.strokeStyle = "#808080";
+      ctx.lineWidth = 1.25;
+      ctx.setLineDash([6, 5]);
+      for (const segment of [...(drawing.adjacentSegments || []), ...(drawing.roadSegments || [])]) {
+        const a = toPx(segment[0].x, segment[0].y);
+        const b = toPx(segment[1].x, segment[1].y);
+        ctx.beginPath();
+        ctx.moveTo(a.px, a.py);
+        ctx.lineTo(b.px, b.py);
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+      ctx.strokeStyle = "#94a3b8";
+      ctx.setLineDash([6, 5]);
+      for (const segment of drawing.tieSegments || []) {
+        const a = toPx(segment[0].x, segment[0].y);
+        const b = toPx(segment[1].x, segment[1].y);
+        ctx.beginPath();
+        ctx.moveTo(a.px, a.py);
+        ctx.lineTo(b.px, b.py);
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+      ctx.strokeStyle = "#7f7f7f";
+      for (const segment of drawing.titleSegments || []) {
+        const a = toPx(segment[0].x, segment[0].y);
+        const b = toPx(segment[1].x, segment[1].y);
+        ctx.beginPath();
+        ctx.moveTo(a.px, a.py);
+        ctx.lineTo(b.px, b.py);
+        ctx.stroke();
+      }
+      ctx.restore();
 
+      for (const circle of drawing.cornerCircles || []) {
+        const center = toPx(circle.x, circle.y);
+        ctx.beginPath();
+        ctx.strokeStyle = "#d4b000";
+        ctx.lineWidth = 1.5;
+        ctx.arc(center.px, center.py, circle.radius * scale, 0, Math.PI * 2);
+        ctx.stroke();
+      }
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      for (const l of labels) {
+      for (const l of labels.concat(drawing.titleTexts || [])) {
         const { px, py } = toPx(l.x, l.y);
-        const fontPx = Math.max(4, Math.min(18, l.height * scale * 0.72));
-        ctx.font = `${fontPx.toFixed(1)}px Consolas, monospace`;
+        ctx.font = `${l.height * scale}px Consolas, monospace`;
         ctx.save();
+        ctx.textAlign = l.centered === false ? "left" : "center";
         ctx.translate(px, py);
         ctx.rotate((-(l.angle || 0) * Math.PI) / 180);
-        if (l.isLegAnnotation) ctx.fillStyle = "#7dd3fc";
-        else if (l.isPoint) ctx.fillStyle = "#22c55e";
-        else if (l.isInside) ctx.fillStyle = "#f8fafc";
-        else ctx.fillStyle = "#fbbf24";
+        if (l.isTie) ctx.fillStyle = "#94a3b8";
+        else if (l.isPoint) ctx.fillStyle = "#ff0000";
+        else if (l.isAdjoining || l.isLotNumber) ctx.fillStyle = "#008000";
+        else if (l.isInside || l.isEncumbranceNote) ctx.fillStyle = "#ffffff";
+        else ctx.fillStyle = "#7f7f7f";
         ctx.fillText(l.text, 0, 0);
         ctx.restore();
       }
@@ -3133,10 +4666,8 @@
     function redrawPreview() {
       if (!previewRenderState) return;
       drawPreview(
-        previewRenderState.vertices,
-        previewRenderState.labels,
-        previewRenderState.scaleText,
-        previewRenderState.tie
+        previewRenderState.drawing,
+        previewRenderState.scaleText
       );
     }
 
@@ -3201,16 +4732,40 @@
     });
     document.getElementById("previewReset").addEventListener("click", resetPreviewView);
 
+    function isNonPlottableTaxDeclaration(text) {
+      if (!/TAX DECLARATION OF REAL PROPERTY/i.test(text)) return false;
+      const bearings = text.match(
+        /\b[NS]\s*\.?\s*\d{1,3}\s*(?:deg(?:rees?)?\.?|°)\s*\d{0,2}\s*['\u2032]?\s*\d{0,2}\s*["\u2033]?\s*[EW]\b/gi
+      ) || [];
+      return bearings.length < 3;
+    }
+
     function processTitle(autoSyncFields = true) {
       if (autoSyncFields) resetPreviewView();
       const raw = document.getElementById("titleText").value;
+      const taxWarning = document.getElementById("taxDeclarationWarning");
+      if (isNonPlottableTaxDeclaration(raw + "\n" + scanSourceRawText)) {
+        taxWarning.hidden = false;
+        currentState = { legs: [], vertices: [], edgeNormals: [], legAdjoining: [] };
+        document.getElementById("extractedMeta").textContent =
+          "Tax declaration scan has no technical traverse to plot.";
+        document.getElementById("warningsBox").textContent =
+          "Non-Plottable Tax Declaration — No Technical Description Found";
+        document.getElementById("legMappingBody").innerHTML = "";
+        document.getElementById("scrOutput").textContent = "";
+        document.getElementById("closureInfo").textContent = "Not plottable";
+        renderClosureDiagnostics([], []);
+        drawPreview({ vertices: [], labels: [] });
+        return;
+      }
+      taxWarning.hidden = true;
       const parts = document.getElementById("startCoord").value.split(",").map(Number);
       const startX = Number.isFinite(parts[0]) ? parts[0] : 100;
       const startY = Number.isFinite(parts[1]) ? parts[1] : 100;
       const allowOverride = document.getElementById("allowClosureOverride").checked;
       const autoFixClosure = document.getElementById("autoFixClosure").checked;
 
-      const autoMeta = extractTitleMetadata(raw);
+      const autoMeta = extractTitleMetadata(raw + "\n" + scanSourceRawText);
       if (autoSyncFields) {
         document.getElementById("lotTitleInput").value = autoMeta.lotLabel || "LOT_1";
         document.getElementById("planRefInput").value = autoMeta.planRef || "";
@@ -3222,6 +4777,7 @@
       const areaLabel = document.getElementById("areaInput").value.trim();
 
       const tie = parseTieLine(raw);
+      if (autoSyncFields) autoFillGeMetadata(raw + "\n" + scanSourceRawText, autoMeta, tie);
 
       const parsed = parseLandTitle(raw);
       let legs = parsed.legs;
@@ -3237,7 +4793,7 @@
         document.getElementById("scrOutput").textContent = "";
         document.getElementById("closureInfo").textContent = "0 legs";
         renderClosureDiagnostics([], []);
-        drawPreview([], []);
+        drawPreview({ vertices: [], labels: [] });
         return;
       }
 
@@ -3250,7 +4806,7 @@
         document.getElementById("legMappingBody").innerHTML = "";
         document.getElementById("scrOutput").textContent = "";
         document.getElementById("closureInfo").textContent = `${legs.length} legs | insufficient to plot`;
-        drawPreview([], []);
+        drawPreview({ vertices: [], labels: [] });
         return;
       }
 
@@ -3303,7 +4859,7 @@
         currentState = { legs: [], vertices: [], edgeNormals: [], legAdjoining: [] };
         document.getElementById("legMappingBody").innerHTML = "";
         document.getElementById("scrOutput").textContent = "";
-        drawPreview([], []);
+        drawPreview({ vertices: [], labels: [] });
         return;
       }
 
@@ -3380,12 +4936,7 @@
     }
 
     function buildGroupedAdjoiningRuns(legAdjoining) {
-      // The fallback label is already clean and must keep its wording, so the
-      // cleaner does not strip "ADJOINING" down to "LOT".
-      const normalized = legAdjoining.map((s) =>
-        !s || s === UNSTATED_ADJOINING_LABEL ? "" : cleanAdjoiningName(s)
-      );
-      const labels = fillAdjoiningFromNearest(normalized);
+      const labels = normalizeAdjoiningNames(legAdjoining);
       const runs = [];
       for (let i = 0; i < labels.length; i++) {
         const last = runs[runs.length - 1];
@@ -3400,6 +4951,25 @@
       }
       return runs;
     }
+
+    function normalizeAdjoiningNames(legAdjoining) {
+      const normalized = legAdjoining.map((name) =>
+        !name || name === UNSTATED_ADJOINING_LABEL ? "" : cleanAdjoiningName(name)
+      );
+      return fillAdjoiningFromNearest(normalized);
+    }
+
+    function isRoadFeature(label) {
+      return /\b(?:ROAD|STREET|ALLEY|CREEK|CANAL|RIVER|HIGHWAY|LANE|AVENUE)\b/i.test(
+        String(label || "")
+      );
+    }
+
+    function splitAdjoiningLabelLines(label) {
+      const text = String(label || "").replace(/\s+/g, " ").trim();
+      return [text];
+    }
+
     function buildScrAndPreview() {
       const { legs, vertices, edgeNormals, legAdjoining } = currentState;
       if (!legs.length) return;
@@ -3407,9 +4977,41 @@
       const parts = document.getElementById("startCoord").value.split(",").map(Number);
       const startX = Number.isFinite(parts[0]) ? parts[0] : 100;
       const startY = Number.isFinite(parts[1]) ? parts[1] : 100;
-      const baseHeight = parsePositiveNumber(document.getElementById("textHeight").value, 0.9);
+      const outputMode = document.getElementById("cadOutputFormat").value || "ge_sheet";
+      let scaleDenominator = Number(document.getElementById("drawingScale").value) || 100;
+      const scaleWarning = document.getElementById("geScaleWarning");
+      if (outputMode === "ge_sheet") {
+        const fitScale = fitGeSheetScale(vertices.slice(0, legs.length), scaleDenominator);
+        if (fitScale !== scaleDenominator) {
+          document.getElementById("drawingScale").value = String(fitScale);
+          scaleWarning.textContent = `Scale adjusted to 1:${fitScale} so the parcel fits the GE sheet.`;
+          scaleDenominator = fitScale;
+        } else {
+          scaleWarning.textContent = "";
+        }
+        const maxScale = 2000;
+        const selectedFits = (() => {
+          const points = vertices.slice(0, legs.length);
+          const width = (Math.max(...points.map((point) => point.x)) -
+            Math.min(...points.map((point) => point.x))) / 2;
+          const height = (Math.max(...points.map((point) => point.y)) -
+            Math.min(...points.map((point) => point.y))) / 2;
+          return width <= 170 * maxScale / 1000 && height <= 170 * maxScale / 1000;
+        })();
+        if (!selectedFits) {
+          scaleWarning.textContent =
+            `The parcel exceeds the GE sheet drawing window at 1:${maxScale}; review the lot dimensions.`;
+        }
+      } else {
+        scaleWarning.textContent = "";
+      }
+      const geLmb = outputMode === "ge_sheet" || outputMode === "ge_lot_only" ||
+        document.getElementById("layerPreset").value === "ge_lmb";
+      const geScale = scaleDenominator / 1000;
+      const baseHeight = geLmb
+        ? 2 * geScale
+        : parsePositiveNumber(document.getElementById("textHeight").value, 0.9);
       const offset = parsePositiveNumber(document.getElementById("labelOffset").value, 2.4);
-      const scaleDenominator = Number(document.getElementById("drawingScale").value) || 100;
       const scaleText = `1:${scaleDenominator}`;
       const createLayers = document.getElementById("createLayers").checked;
       const showLegAnnotations = document.getElementById("showLegAnnotations").checked;
@@ -3429,7 +5031,20 @@
       const areaLabel = document.getElementById("areaInput").value.trim();
 
       const polygonPts = vertices.slice(0, legs.length);
-      const runs = buildGroupedAdjoiningRuns(legAdjoining);
+      const runs = buildGroupedAdjoiningRuns(legAdjoining).filter(
+        (run) => run.label !== UNSTATED_ADJOINING_LABEL
+      );
+      const adjoiningNames = normalizeAdjoiningNames(legAdjoining);
+      const perimeter = legs.reduce((sum, leg) => sum + leg.dist, 0);
+      const dividerLength = Math.max(0.8, Math.min(4.4, perimeter * 0.055));
+      const adjacentSegments = [];
+      const roadSegments = [];
+      const roadSegmentOwners = new Map();
+      const cornerCircles = polygonPts.map((point) => ({
+        x: point.x,
+        y: point.y,
+        radius: geLmb ? 0.75 * geScale : 0.15
+      }));
 
       const orientation = (a, b, c) =>
         (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
@@ -3455,6 +5070,221 @@
         );
       }
 
+      function segmentClearOfPolygon(segment, incidentEdges = new Set()) {
+        const [start, end] = segment;
+        const midpoint = {
+          x: (start.x + end.x) / 2,
+          y: (start.y + end.y) / 2
+        };
+        if (pointInPolygon(midpoint.x, midpoint.y, polygonPts)) return false;
+        for (let edgeIndex = 0; edgeIndex < polygonPts.length; edgeIndex++) {
+          if (incidentEdges.has(edgeIndex)) continue;
+          if (segmentsIntersect(
+            start,
+            end,
+            polygonPts[edgeIndex],
+            polygonPts[(edgeIndex + 1) % polygonPts.length]
+          )) return false;
+        }
+        return true;
+      }
+
+      function rayClearOfPolygon(point, direction, length, cornerIndex, previousIndex) {
+        const end = {
+          x: point.x + direction.x * length,
+          y: point.y + direction.y * length
+        };
+        for (const fraction of [0.08, 0.25, 0.5, 0.75, 1]) {
+          if (pointInPolygon(
+            point.x + direction.x * length * fraction,
+            point.y + direction.y * length * fraction,
+            polygonPts
+          )) return false;
+        }
+        for (let edgeIndex = 0; edgeIndex < polygonPts.length; edgeIndex++) {
+          if (edgeIndex === cornerIndex || edgeIndex === previousIndex) continue;
+          if (segmentsIntersect(
+            point,
+            end,
+            polygonPts[edgeIndex],
+            polygonPts[(edgeIndex + 1) % polygonPts.length]
+          )) return false;
+        }
+        return true;
+      }
+
+      function normalizedDirection(x, y, fallback) {
+        const length = Math.hypot(x, y);
+        return length > 1e-9
+          ? { x: x / length, y: y / length }
+          : fallback;
+      }
+
+      const winding = Math.sign(computeSignedArea(polygonPts)) || 1;
+      for (let i = 0; i < legs.length; i++) {
+        const previousIndex = (i - 1 + legs.length) % legs.length;
+        const previousName = (adjoiningNames[previousIndex] || "").trim().toUpperCase();
+        const currentName = (adjoiningNames[i] || "").trim().toUpperCase();
+        if (
+          !previousName || !currentName ||
+          previousName === UNSTATED_ADJOINING_LABEL ||
+          currentName === UNSTATED_ADJOINING_LABEL ||
+          previousName === currentName
+        ) continue;
+
+        const point = vertices[i];
+        const previousEdge = edgeNormals[previousIndex];
+        const currentEdge = edgeNormals[i];
+        const dirPrev = {
+          x: previousEdge.dx / previousEdge.len,
+          y: previousEdge.dy / previousEdge.len
+        };
+        const dirCurr = {
+          x: -currentEdge.dx / currentEdge.len,
+          y: -currentEdge.dy / currentEdge.len
+        };
+        const dirBisector = normalizedDirection(
+          previousEdge.nx + currentEdge.nx,
+          previousEdge.ny + currentEdge.ny,
+          { x: currentEdge.nx, y: currentEdge.ny }
+        );
+        const straightDot =
+          dirPrev.x * currentEdge.dx / currentEdge.len +
+          dirPrev.y * currentEdge.dy / currentEdge.len;
+        const cross =
+          previousEdge.dx * currentEdge.dy -
+          previousEdge.dy * currentEdge.dx;
+        const previousIsRoad = isRoadFeature(previousName);
+        const currentIsRoad = isRoadFeature(currentName);
+        let directions;
+        if (straightDot > 0.96) {
+          directions = [dirBisector];
+        } else if (previousIsRoad && !currentIsRoad) {
+          directions = [dirPrev, dirBisector];
+        } else if (currentIsRoad && !previousIsRoad) {
+          directions = [dirCurr, dirBisector];
+        } else if (cross * winding < 0) {
+          directions = [dirBisector, dirPrev, dirCurr];
+        } else {
+          directions = [dirPrev, dirCurr, dirBisector];
+        }
+
+        let clearDirection = directions.find((direction) =>
+          rayClearOfPolygon(point, direction, dividerLength, i, previousIndex)
+        );
+        if (!clearDirection) {
+          for (const factor of [0.6, 0.35]) {
+            if (rayClearOfPolygon(
+              point,
+              dirBisector,
+              dividerLength * factor,
+              i,
+              previousIndex
+            )) {
+              clearDirection = { ...dirBisector, lengthFactor: factor };
+              break;
+            }
+          }
+        }
+        if (!clearDirection) continue;
+        const segmentLength = dividerLength * (clearDirection.lengthFactor || 1);
+        adjacentSegments.push([
+          point,
+          {
+            x: point.x + clearDirection.x * segmentLength,
+            y: point.y + clearDirection.y * segmentLength
+          }
+        ]);
+      }
+
+      function intersectInfiniteLines(a, b, c, d) {
+        const abx = b.x - a.x;
+        const aby = b.y - a.y;
+        const cdx = d.x - c.x;
+        const cdy = d.y - c.y;
+        const denominator = abx * cdy - aby * cdx;
+        if (Math.abs(denominator) < 1e-9) return null;
+        const t = ((c.x - a.x) * cdy - (c.y - a.y) * cdx) / denominator;
+        return { x: a.x + abx * t, y: a.y + aby * t };
+      }
+
+      const roadWidth = 5;
+      for (const run of runs) {
+        if (!isRoadFeature(run.label)) continue;
+        const offsetSegments = run.indices.map((index) => {
+          const edge = edgeNormals[index];
+          const start = vertices[index];
+          const end = vertices[(index + 1) % legs.length];
+          return {
+            index,
+            start: { x: start.x + edge.nx * roadWidth, y: start.y + edge.ny * roadWidth },
+            end: { x: end.x + edge.nx * roadWidth, y: end.y + edge.ny * roadWidth }
+          };
+        });
+
+        for (let k = 0; k < offsetSegments.length - 1; k++) {
+          const first = offsetSegments[k];
+          const second = offsetSegments[k + 1];
+          if ((first.index + 1) % legs.length !== second.index) continue;
+          const miter = intersectInfiniteLines(
+            first.start,
+            first.end,
+            second.start,
+            second.end
+          );
+          const sharedCorner = vertices[second.index];
+          if (miter && Math.hypot(miter.x - sharedCorner.x, miter.y - sharedCorner.y) <= roadWidth * 3) {
+            first.end = miter;
+            second.start = miter;
+          }
+        }
+
+        const first = offsetSegments[0];
+        const last = offsetSegments[offsetSegments.length - 1];
+        if (first) {
+          const edge = edgeNormals[first.index];
+          const extendedStart = {
+            x: first.start.x - edge.dx / edge.len * dividerLength,
+            y: first.start.y - edge.dy / edge.len * dividerLength
+          };
+          const incidents = new Set([
+            first.index,
+            (first.index - 1 + legs.length) % legs.length,
+            (first.index + 1) % legs.length
+          ]);
+          if (segmentClearOfPolygon([extendedStart, first.start], incidents)) {
+            first.start = extendedStart;
+          }
+        }
+        if (last) {
+          const edge = edgeNormals[last.index];
+          const extendedEnd = {
+            x: last.end.x + edge.dx / edge.len * dividerLength,
+            y: last.end.y + edge.dy / edge.len * dividerLength
+          };
+          const incidents = new Set([
+            last.index,
+            (last.index - 1 + legs.length) % legs.length,
+            (last.index + 1) % legs.length
+          ]);
+          if (segmentClearOfPolygon([last.end, extendedEnd], incidents)) {
+            last.end = extendedEnd;
+          }
+        }
+
+        for (const offsetSegment of offsetSegments) {
+          const incidentEdges = new Set([
+            offsetSegment.index,
+            (offsetSegment.index - 1 + legs.length) % legs.length,
+            (offsetSegment.index + 1) % legs.length
+          ]);
+          const segment = [offsetSegment.start, offsetSegment.end];
+          if (!segmentClearOfPolygon(segment, incidentEdges)) continue;
+          roadSegments.push(segment);
+          roadSegmentOwners.set(segment, run);
+        }
+      }
+
       function labelHitsPolygon(lbl, poly, pad = 1.15) {
         if (pointInPolygon(lbl.x, lbl.y, poly)) return true;
         const corners = getObbCorners(lbl, pad);
@@ -3470,6 +5300,138 @@
           }
         }
         return false;
+      }
+
+      function labelHitsSegment(lbl, segment) {
+        const corners = getObbCorners(lbl, 1.08);
+        if (pointInPolygon(segment[0].x, segment[0].y, corners) ||
+            pointInPolygon(segment[1].x, segment[1].y, corners)) return true;
+        for (let i = 0; i < corners.length; i++) {
+          if (segmentsIntersect(
+            segment[0], segment[1], corners[i], corners[(i + 1) % corners.length]
+          )) return true;
+        }
+        return false;
+      }
+
+      function labelHitsCornerCircle(lbl, circle) {
+        const corners = getObbCorners(lbl, 1.08);
+        const radians = (lbl.angle || 0) * Math.PI / 180;
+        const cos = Math.cos(radians);
+        const sin = Math.sin(radians);
+        const dx = circle.x - lbl.x;
+        const dy = circle.y - lbl.y;
+        const localX = dx * cos + dy * sin;
+        const localY = -dx * sin + dy * cos;
+        const halfWidth = Math.hypot(
+          corners[1].x - corners[0].x,
+          corners[1].y - corners[0].y
+        ) / 2;
+        const halfHeight = Math.hypot(
+          corners[2].x - corners[1].x,
+          corners[2].y - corners[1].y
+        ) / 2;
+        const nearestX = Math.max(-halfWidth, Math.min(halfWidth, localX));
+        const nearestY = Math.max(-halfHeight, Math.min(halfHeight, localY));
+        return Math.hypot(localX - nearestX, localY - nearestY) < circle.radius;
+      }
+
+      function dividerSegmentsForLabel(lbl) {
+        return [
+          ...adjacentSegments,
+          ...roadSegments.filter((segment) => {
+            const owner = roadSegmentOwners.get(segment);
+            return !(lbl.isAdjoining && owner && owner.indices === lbl.runIndices);
+          })
+        ];
+      }
+
+      function labelHitsDivider(lbl) {
+        return dividerSegmentsForLabel(lbl).some((segment) =>
+          labelHitsSegment(lbl, segment)
+        );
+      }
+
+      function shiftLabelAlongEdge(lbl, awayFrom, distance) {
+        const edge = edgeNormals[lbl.edgeIndex];
+        const tx = edge.dx / edge.len;
+        const ty = edge.dy / edge.len;
+        const projection = (lbl.x - awayFrom.x) * tx + (lbl.y - awayFrom.y) * ty;
+        const sign = projection < 0 ? -1 : 1;
+        lbl.x += tx * sign * distance;
+        lbl.y += ty * sign * distance;
+      }
+
+      function moveLabelOffDivider(lbl) {
+        for (const segment of dividerSegmentsForLabel(lbl)) {
+          if (!labelHitsSegment(lbl, segment)) continue;
+          const dx = segment[1].x - segment[0].x;
+          const dy = segment[1].y - segment[0].y;
+          const lengthSquared = dx * dx + dy * dy || 1;
+          const t = Math.max(0, Math.min(1,
+            ((lbl.x - segment[0].x) * dx + (lbl.y - segment[0].y) * dy) / lengthSquared
+          ));
+          const nearest = { x: segment[0].x + t * dx, y: segment[0].y + t * dy };
+          const vx = lbl.x - nearest.x;
+          const vy = lbl.y - nearest.y;
+          const distance = Math.hypot(vx, vy);
+          let nx = distance > 1e-6 ? vx / distance : -dy / Math.sqrt(lengthSquared);
+          let ny = distance > 1e-6 ? vy / distance : dx / Math.sqrt(lengthSquared);
+          if (lbl.isRoadAdjoining) {
+            shiftLabelAlongEdge(lbl, nearest, Math.max(0.35, lbl.height * 1.2));
+            return true;
+          } else if (lbl.isAdjoining && Math.hypot(lbl.outNx || 0, lbl.outNy || 0) > 1e-6) {
+            nx = lbl.outNx;
+            ny = lbl.outNy;
+          }
+          const step = Math.max(0.35, lbl.height * 1.2);
+          const probes = [
+            { x: lbl.x + nx * step, y: lbl.y + ny * step },
+            { x: lbl.x - nx * step, y: lbl.y - ny * step }
+          ];
+          const selected = probes.find((probe) =>
+            !labelHitsSegment({ ...lbl, ...probe }, segment)
+          ) || probes[0];
+          lbl.x = selected.x;
+          lbl.y = selected.y;
+          return true;
+        }
+        return false;
+      }
+
+      function moveLabelOffCornerCircles(lbl) {
+        let moved = false;
+        for (const circle of cornerCircles) {
+          if (!labelHitsCornerCircle(lbl, circle)) continue;
+          if (lbl.isRoadAdjoining) {
+            shiftLabelAlongEdge(lbl, circle, Math.max(0.35, lbl.height * 1.2));
+            moved = true;
+            continue;
+          }
+          let nx = lbl.x - circle.x;
+          let ny = lbl.y - circle.y;
+          let length = Math.hypot(nx, ny);
+          if (lbl.isAdjoining && Math.hypot(lbl.outNx || 0, lbl.outNy || 0) > 1e-6) {
+            nx = lbl.outNx;
+            ny = lbl.outNy;
+            length = 1;
+          } else if (length < 1e-6) {
+            nx = 1;
+            ny = 0;
+            length = 1;
+          }
+          const corners = getObbCorners(lbl, 1.08);
+          const projectedRadius = corners.reduce((radius, corner) => Math.max(
+            radius,
+            Math.abs((corner.x - lbl.x) * nx + (corner.y - lbl.y) * ny)
+          ), 0);
+          const centerDistance = (lbl.x - circle.x) * nx + (lbl.y - circle.y) * ny;
+          const push = Math.max(0.2, circle.radius + projectedRadius - centerDistance + 0.15);
+          lbl.x += nx / length * push;
+          lbl.y += ny / length * push;
+          moved = true;
+        }
+        return moved;
       }
 
       function nearestPolygonEdge(x, y, poly, nEdges) {
@@ -3534,12 +5496,14 @@
             by = currEdge.ny;
           }
 
-          const ptDist = Math.max(offset * 1.05, h * 1.6);
+          const ptDist = Math.max(0.55, Math.min(1, offset * 0.35));
           let ptLabelX = p1.x + bx * ptDist;
           let ptLabelY = p1.y + by * ptDist;
 
-          const ptText = cleanCadText(`PT${i + 1}`, `PT${i + 1}`);
-          const ptHeight = Math.max(0.15, Number((h * 0.85).toFixed(2)));
+          const ptText = String(i + 1);
+          const ptHeight = geLmb
+            ? 1.6 * geScale
+            : Math.max(0.15, Number((h * 0.85).toFixed(2)));
           const pointProbe = {
             x: ptLabelX,
             y: ptLabelY,
@@ -3564,7 +5528,9 @@
           });
         }
 
-        const adjHeight = Math.max(0.15, Number((h * 0.85).toFixed(2)));
+        const adjHeight = geLmb
+          ? 2 * geScale
+          : Math.max(0.15, Number((h * 0.85).toFixed(2)));
         for (const run of runs) {
           let longestIdx = run.indices[0];
           for (const idx of run.indices) {
@@ -3583,33 +5549,45 @@
 
           const angle = readableParallelAngleDeg(bestB.x - bestA.x, bestB.y - bestA.y);
           const adjText = cleanCadText(run.label, "ADJOINING_LOT");
-          const baseOutDistance = Math.max(offset * 1.9, adjHeight * 2.5);
-          const fittedAdjHeight = Math.max(
-            0.15,
-            Math.min(adjHeight, (bestEdge.len * 0.78) / Math.max(adjText.length * 0.62, 1))
+          const baseOutDistance = Math.max(offset * 1.9, adjHeight * 2.5) + clearanceBoost;
+          const textLines = splitAdjoiningLabelLines(adjText);
+          let fittedAdjHeight = Math.min(
+            adjHeight,
+            (bestEdge.len * 0.85) / Math.max(adjText.length * 0.68, 1)
           );
+          const isRoad = isRoadFeature(run.label);
+          if (isRoad) {
+            fittedAdjHeight = Math.min(
+              fittedAdjHeight,
+              (roadWidth / 2 - 0.18) / (0.58 * 1.15)
+            );
+          }
+          const labelOffset = isRoad ? 2.5 : baseOutDistance;
           const probeLabel = {
-            x: midX + outNx * baseOutDistance,
-            y: midY + outNy * baseOutDistance,
+            x: midX + outNx * labelOffset,
+            y: midY + outNy * labelOffset,
             height: fittedAdjHeight,
             angle,
-            text: adjText
+            text: adjText,
+            textLines
           };
-          if (labelHitsPolygon(probeLabel, polygonPts, 1.15)) {
+          if (!isRoad && labelHitsPolygon(probeLabel, polygonPts, 1.15)) {
             outNx = -outNx;
             outNy = -outNy;
           }
 
           list.push({
-            x: midX + outNx * baseOutDistance,
-            y: midY + outNy * baseOutDistance,
-            height: Number(fittedAdjHeight.toFixed(2)),
+            x: midX + outNx * labelOffset,
+            y: midY + outNy * labelOffset,
+            height: fittedAdjHeight,
             angle,
             text: adjText,
+            textLines,
             isPoint: false,
             isInside: false,
             colorCode: "2",
             isAdjoining: true,
+            isRoadAdjoining: isRoad,
             anchorX: midX,
             anchorY: midY,
             outNx,
@@ -3647,38 +5625,150 @@
           }
         }
 
-        const cx = polygonPts.reduce((acc, p) => acc + p.x, 0) / polygonPts.length;
-        const cy = polygonPts.reduce((acc, p) => acc + p.y, 0) / polygonPts.length;
-        const insideHeight = Math.max(0.2, Number((h * 0.95).toFixed(2)));
-        const lineStep = insideHeight * 1.85;
-
+        const interior = findInteriorLabelPoint(polygonPts);
+        const cx = interior.x;
+        const cy = interior.y;
+        const insideHeight = geLmb
+          ? 2 * geScale
+          : Math.max(0.2, Number((h * 0.95).toFixed(2)));
+        const areaSource = areaLabel || (
+          geLmb ? `AREA = ${computeTraverseArea(legs).toFixed(2)} SQ.M.` : ""
+        );
+        const normalizedAreaText = areaSource
+          ? (/^AREA\b/i.test(areaSource)
+            ? cleanCadText(areaSource, "AREA")
+            : cleanCadText(`AREA = ${areaSource}`, "AREA"))
+          : "";
         const insideTexts = [cleanCadText(lotTitle, "LOT")];
-        if (planRef) insideTexts.push(cleanCadText(planRef, "PLAN"));
-        if (areaLabel) insideTexts.push(cleanCadText(areaLabel, "AREA"));
+        if (!geLmb && planRef) insideTexts.push(cleanCadText(planRef, "PLAN"));
+        if (normalizedAreaText) insideTexts.push(normalizedAreaText);
+        const longestEdge = edgeNormals.reduce(
+          (longest, edge) => edge.len > longest.len ? edge : longest,
+          edgeNormals[0]
+        );
+        const parallelAngle = readableParallelAngleDeg(longestEdge.dx, longestEdge.dy);
 
-        insideTexts.forEach((txt, idx) => {
-          const yOffset = ((insideTexts.length - 1) / 2 - idx) * lineStep;
-          list.push({
-            x: cx,
-            y: cy + yOffset,
-            height: insideHeight,
-            angle: 0,
-            text: txt,
-            isPoint: false,
-            isInside: true,
-            colorCode: null
+        function insideBlockFits(height, angle) {
+          if (!(height > 0)) return false;
+          const lineStep = height * 1.85;
+          const radians = (angle * Math.PI) / 180;
+          for (let idx = 0; idx < insideTexts.length; idx++) {
+            const yOffset = ((insideTexts.length - 1) / 2 - idx) * lineStep;
+            const label = {
+              x: cx - Math.sin(radians) * yOffset,
+              y: cy + Math.cos(radians) * yOffset,
+              height,
+              angle,
+              text: insideTexts[idx]
+            };
+            const corners = getObbCorners(label, 1.15);
+            if (!corners.every((corner) =>
+              pointInPolygon(corner.x, corner.y, polygonPts)
+            )) return false;
+            for (let i = 0; i < corners.length; i++) {
+              const boxA = corners[i];
+              const boxB = corners[(i + 1) % corners.length];
+              for (let j = 0; j < polygonPts.length; j++) {
+                if (segmentsIntersect(
+                  boxA,
+                  boxB,
+                  polygonPts[j],
+                  polygonPts[(j + 1) % polygonPts.length]
+                )) return false;
+              }
+            }
+          }
+          return true;
+        }
+
+        function fittedHeightForAngle(angle) {
+          let upper = insideHeight;
+          if (insideBlockFits(upper, angle)) return upper;
+          let lower = upper;
+          for (let attempt = 0; attempt < 60; attempt++) {
+            lower *= 0.85;
+            if (!insideBlockFits(lower, angle)) {
+              upper = lower;
+              continue;
+            }
+            let best = lower;
+            let blocked = upper;
+            for (let search = 0; search < 20; search++) {
+              const candidate = (best + blocked) / 2;
+              if (insideBlockFits(candidate, angle)) best = candidate;
+              else blocked = candidate;
+            }
+            return best;
+          }
+          return 0;
+        }
+
+        const horizontalHeight = fittedHeightForAngle(0);
+        const parallelHeight = fittedHeightForAngle(parallelAngle);
+        let insideAngle = horizontalHeight >= parallelHeight * 0.8
+          ? 0
+          : parallelAngle;
+        let fittedInsideHeight = Math.floor(
+          (insideAngle === 0 ? horizontalHeight : parallelHeight) * 1000
+        ) / 1000;
+        while (fittedInsideHeight > 0 && !insideBlockFits(fittedInsideHeight, insideAngle)) {
+          fittedInsideHeight = Math.max(0, fittedInsideHeight - 0.001);
+        }
+        const lineStep = fittedInsideHeight * 1.85;
+
+        if (fittedInsideHeight > 0) {
+          insideTexts.forEach((txt, idx) => {
+            const yOffset = ((insideTexts.length - 1) / 2 - idx) * lineStep;
+            const radians = (insideAngle * Math.PI) / 180;
+            list.push({
+              x: cx - Math.sin(radians) * yOffset,
+              y: cy + Math.cos(radians) * yOffset,
+              height: fittedInsideHeight,
+              angle: insideAngle,
+              text: txt,
+              isPoint: false,
+              isInside: true,
+              isLotNumber: idx === 0,
+              isArea: normalizedAreaText && txt === normalizedAreaText,
+              colorCode: null
+            });
           });
-        });
+        }
 
         return list;
       }
 
+      function slideAdjacentLabelsApart(a, b, overlap) {
+        if (!a.isAdjoining || !b.isAdjoining || a.edgeIndex === b.edgeIndex) return false;
+        const distance = overlap / 2 + 0.14;
+        let earlier;
+        let later;
+        if ((a.edgeIndex + 1) % legs.length === b.edgeIndex) {
+          earlier = a;
+          later = b;
+        } else if ((b.edgeIndex + 1) % legs.length === a.edgeIndex) {
+          earlier = b;
+          later = a;
+        } else {
+          return false;
+        }
+        const earlierEdge = edgeNormals[earlier.edgeIndex];
+        const laterEdge = edgeNormals[later.edgeIndex];
+        earlier.x -= earlierEdge.dx / earlierEdge.len * distance;
+        earlier.y -= earlierEdge.dy / earlierEdge.len * distance;
+        later.x += laterEdge.dx / laterEdge.len * distance;
+        later.y += laterEdge.dy / laterEdge.len * distance;
+        return true;
+      }
+
       let scaleFactor = 1.0;
+      let clearanceBoost = 0;
       let candidates = createCandidates(scaleFactor);
       let stillOverlapping = false;
 
-      for (let attempt = 0; attempt < 14; attempt++) {
+      for (let attempt = 0; attempt < 40; attempt++) {
         candidates = createCandidates(scaleFactor);
+        const slidAdjacentPairs = new Set();
         stillOverlapping = false;
 
         for (let pass = 0; pass < 300; pass++) {
@@ -3693,9 +5783,53 @@
               if (aFixed && bFixed) continue;
               const info = obbOverlapInfo(a, b, 1.3);
               if (!info) continue;
+              const pairKey = `${i}:${j}`;
+              if (!slidAdjacentPairs.has(pairKey) &&
+                  slideAdjacentLabelsApart(a, b, info.overlap)) {
+                slidAdjacentPairs.add(pairKey);
+                moved = true;
+                continue;
+              }
 
               const push = (info.overlap / 2) + 0.14;
-              if (aFixed) {
+              if (a.isRoadAdjoining) {
+                shiftLabelAlongEdge(a, b, push * 2);
+                if (!bFixed && b.isAdjoining && !b.isRoadAdjoining) {
+                  b.x += b.outNx * push * 2;
+                  b.y += b.outNy * push * 2;
+                } else if (!bFixed) {
+                  b.x += info.nx * push * 2;
+                  b.y += info.ny * push * 2;
+                }
+              } else if (b.isRoadAdjoining) {
+                shiftLabelAlongEdge(b, a, push * 2);
+                if (!aFixed && a.isAdjoining && !a.isRoadAdjoining) {
+                  a.x += a.outNx * push * 2;
+                  a.y += a.outNy * push * 2;
+                } else if (!aFixed) {
+                  a.x -= info.nx * push * 2;
+                  a.y -= info.ny * push * 2;
+                }
+              } else if (a.isAdjoining && b.isAdjoining) {
+                a.x += a.outNx * push;
+                a.y += a.outNy * push;
+                b.x += b.outNx * push;
+                b.y += b.outNy * push;
+              } else if (a.isAdjoining) {
+                a.x += a.outNx * push * 2;
+                a.y += a.outNy * push * 2;
+                if (!bFixed) {
+                  b.x += info.nx * push * 2;
+                  b.y += info.ny * push * 2;
+                }
+              } else if (b.isAdjoining) {
+                b.x += b.outNx * push * 2;
+                b.y += b.outNy * push * 2;
+                if (!aFixed) {
+                  a.x -= info.nx * push * 2;
+                  a.y -= info.ny * push * 2;
+                }
+              } else if (aFixed) {
                 b.x += info.nx * push * 2;
                 b.y += info.ny * push * 2;
               } else if (bFixed) {
@@ -3715,23 +5849,32 @@
           for (const lbl of candidates) {
             if (lbl.isInside || lbl.isFixed) continue;
 
+            if (labelHitsDivider(lbl)) {
+              moveLabelOffDivider(lbl);
+              moved = true;
+            }
             const boundary = labelBoundaryInfo(lbl, minClearance, 1.1);
             const { near, edge, requiredClearance, intersectsPolygon } = boundary;
 
+            if (lbl.isAdjoining && moveLabelOffCornerCircles(lbl)) {
+              moved = true;
+            }
             if (intersectsPolygon || near.dist < requiredClearance) {
               const pushDist = Math.max(
                 requiredClearance - near.dist + 0.18,
                 intersectsPolygon ? minClearance + offset * 0.4 : 0.18
               );
+              const normalX = lbl.isAdjoining ? lbl.outNx : edge.nx;
+              const normalY = lbl.isAdjoining ? lbl.outNy : edge.ny;
               const plusProbe = {
                 ...lbl,
-                x: lbl.x + edge.nx * pushDist,
-                y: lbl.y + edge.ny * pushDist
+                x: lbl.x + normalX * pushDist,
+                y: lbl.y + normalY * pushDist
               };
               const minusProbe = {
                 ...lbl,
-                x: lbl.x - edge.nx * pushDist,
-                y: lbl.y - edge.ny * pushDist
+                x: lbl.x - normalX * pushDist,
+                y: lbl.y - normalY * pushDist
               };
               const plusHits = labelHitsPolygon(plusProbe, polygonPts, 1.05);
               const minusHits = labelHitsPolygon(minusProbe, polygonPts, 1.05);
@@ -3785,7 +5928,11 @@
           for (const lbl of candidates) {
             if (lbl.isInside || lbl.isFixed) continue;
             const boundary = labelBoundaryInfo(lbl, minClearance, 1.08);
-            if (boundary.intersectsPolygon || boundary.near.dist < boundary.requiredClearance) {
+            if (labelHitsDivider(lbl) || boundary.intersectsPolygon ||
+                boundary.near.dist < boundary.requiredClearance ||
+                (lbl.isAdjoining && cornerCircles.some((circle) =>
+                  labelHitsCornerCircle(lbl, circle)
+                ))) {
               stillOverlapping = true;
               break;
             }
@@ -3793,91 +5940,208 @@
         }
 
         if (!stillOverlapping) break;
-        scaleFactor *= 0.85;
+        scaleFactor = Math.max(0.15 / Math.max(baseHeight, 0.15), scaleFactor * 0.85);
+        clearanceBoost += 0.25;
       }
 
+      const finalLegReturnsToStart = legs[legs.length - 1].returnsToStart;
+      const plotVertices = finalLegReturnsToStart ? vertices.slice(0, -1) : vertices;
+      const center = {
+        x: plotVertices.reduce((sum, point) => sum + point.x, 0) / plotVertices.length,
+        y: plotVertices.reduce((sum, point) => sum + point.y, 0) / plotVertices.length
+      };
+      const crossSize = geLmb ? Math.max(1.5 * geScale, 0.5) : Math.max(baseHeight, 0.5);
+      const centerSegments = [
+        [
+          { x: center.x - crossSize, y: center.y },
+          { x: center.x + crossSize, y: center.y }
+        ],
+        [
+          { x: center.x, y: center.y - crossSize },
+          { x: center.x, y: center.y + crossSize }
+        ]
+      ];
+      const drawingLabels = [];
+      candidates.forEach((label, labelIndex) => {
+        const lines = label.textLines && label.textLines.length ? label.textLines : [label.text];
+        const lineStep = label.height * 1.35;
+        lines.forEach((text, lineIndex) => {
+          const localOffset = ((lines.length - 1) / 2 - lineIndex) * lineStep;
+          const radians = (label.angle || 0) * Math.PI / 180;
+          drawingLabels.push({
+            x: label.x - Math.sin(radians) * localOffset,
+            y: label.y + Math.cos(radians) * localOffset,
+            height: label.height,
+            angle: label.angle,
+            text,
+            isPoint: !!label.isPoint,
+            isAdjoining: !!label.isAdjoining,
+            isRoadAdjoining: !!label.isRoadAdjoining,
+            isInside: !!label.isInside,
+            isLotNumber: !!label.isLotNumber,
+            isArea: !!label.isArea,
+            isLegAnnotation: !!label.isLegAnnotation,
+            labelGroup: labelIndex
+          });
+        });
+      });
+      if (document.getElementById("includeEncumbranceNotes").checked) {
+        const noteEntries = scannedEncumbrances.filter((entry) =>
+          String(entry.status || "").toUpperCase() === "ACTIVE" &&
+          /\b(?:easement|right[\s-]+of[\s-]+way|restriction|servitude)\b/i.test(entry.text || "")
+        );
+        const maxX = Math.max(...plotVertices.map((point) => point.x));
+        const maxY = Math.max(...plotVertices.map((point) => point.y));
+        const noteHeight = Math.max(0.2, Number((baseHeight * 0.65).toFixed(2)));
+        noteEntries.forEach((entry, index) => {
+          const entryNo = entry.entry_no || entry.entryNo || "—";
+          const description = String(entry.text || "").replace(/\s+/g, " ").slice(0, 110);
+          const noteText = cleanCadText(
+            `MOE ENTRY ${entryNo}: ${description}`,
+            `MOE ENTRY ${entryNo}`
+          );
+          drawingLabels.push({
+            x: maxX + Math.max(offset * 2, 4) + noteText.length * noteHeight * 0.18,
+            y: maxY - index * noteHeight * 1.6,
+            height: noteHeight,
+            angle: 0,
+            text: noteText,
+            isEncumbranceNote: true
+          });
+        });
+      }
+      const drawing = {
+        vertices: plotVertices,
+        closed: true,
+        cornerCircles,
+        adjacentSegments,
+        roadSegments,
+        centerSegments,
+        labels: drawingLabels,
+        tieSegments: [],
+        titleSegments: [],
+        titleTexts: []
+      };
+      if (outputMode === "ge_sheet" || outputMode === "ge_lot_only") {
+        const geometry = buildGeSheetDrawing(drawing, scaleDenominator, outputMode);
+        drawing.geGeometry = geometry;
+        document.getElementById("scrOutput").textContent = buildGeScrFromEntities(geometry);
+        currentState.drawing = drawing;
+        drawPreview(drawing, scaleText);
+        return;
+      }
       const scr = ["_OSMODE", "0"];
-      if (textStyle && textStyle.toUpperCase() !== "STANDARD") {
+      if (geLmb) {
+        scr.push(
+          "_SETVAR", "AUNITS", "4",
+          "_SETVAR", "AUPREC", "4",
+          "_SETVAR", "LUNITS", "2",
+          "_SETVAR", "LUPREC", "4",
+          "_-LINETYPE", "_Load", "HIDDEN", "acad.lin", "",
+          "_-STYLE", "romans", "romans.shx", "0", "1", "0", "_No", "_No"
+        );
+      } else if (textStyle && textStyle.toUpperCase() !== "STANDARD") {
         scr.push("TEXTSTYLE", textStyle);
       }
-      const finalLegReturnsToStart = legs[legs.length - 1].returnsToStart;
-      const plottedLegs = finalLegReturnsToStart ? legs.slice(0, -1) : legs;
-      const plotVertices = finalLegReturnsToStart ? vertices.slice(0, -1) : vertices;
 
       if (createLayers) {
-        const layerKeys = Object.keys(LAYER_DEFAULTS).filter((key) => {
-          if (key === "measure" && !showLegAnnotations) return false;
-          if (key === "tie" && !showTieLine) return false;
-          if (key === "title" && !showTitleBlock) return false;
-          return true;
-        });
-        for (const key of layerKeys) {
-          scr.push("-LAYER", "N", layerName(key), "C", layerColor(key), layerName(key), "");
+        if (geLmb) {
+          const geLayers = [
+            ["LOT", "5", "Continuous"],
+            ["ADJ-LOT", "8", "HIDDEN"],
+            ["LotCorner", "1", "Continuous"],
+            ["Mons", "2", "Continuous"],
+            ["$LOTNO", "3", "Continuous"],
+            ["lot-area", "7", "Continuous"],
+            ["Txt-Tab", "1", "Continuous"],
+            ["Corners", "9", "Continuous"],
+            ["$LotPrep", "3", "Continuous"],
+            ["ERYA", "2", "Continuous"]
+          ];
+          for (const [name, color, linetype] of geLayers) {
+            scr.push("-LAYER", "N", name, "C", color, name);
+            if (linetype !== "Continuous") scr.push("LT", linetype, name);
+            scr.push("");
+          }
+          scr.push("-LAYER", "S", "LOT", "");
+        } else {
+          const layerKeys = Object.keys(LAYER_DEFAULTS).filter((key) => {
+            if (key === "measure" && !showLegAnnotations) return false;
+            if (key === "tie" && !showTieLine) return false;
+            if (key === "title" && !showTitleBlock) return false;
+            return true;
+          });
+          for (const key of layerKeys) {
+            scr.push("-LAYER", "N", layerName(key), "C", layerColor(key), layerName(key), "");
+          }
+          scr.push("-LAYER", "S", layerName("boundary"), "");
         }
-        scr.push("-LAYER", "S", layerName("boundary"), "");
       }
 
-      scr.push("_PLINE", `${fmt(startX)},${fmt(startY)}`);
-      for (const leg of plottedLegs) {
-        scr.push(`@${leg.dist.toFixed(2)}<${leg.cad}`);
+      scr.push("_PLINE", `${fmt(drawing.vertices[0].x)},${fmt(drawing.vertices[0].y)}`);
+      for (const vertex of drawing.vertices.slice(1)) {
+        scr.push(`${fmt(vertex.x)},${fmt(vertex.y)}`);
       }
       scr.push("C");
 
-      const previewLabels = [];
-      for (const lbl of candidates) {
+      if (geLmb) {
+        if (createLayers) scr.push("-LAYER", "S", "Corners", "");
+        scr.push("_COLOR", "1");
+        for (const segment of drawing.centerSegments) {
+          scr.push("_LINE", `${fmt(segment[0].x)},${fmt(segment[0].y)}`,
+            `${fmt(segment[1].x)},${fmt(segment[1].y)}`, "");
+        }
+        scr.push("_COLOR", "_BYLAYER");
+      }
+
+      if (createLayers) scr.push("-LAYER", "S", geLmb ? "Mons" : layerName("points"), "");
+      for (const circle of drawing.cornerCircles) {
+        scr.push("_CIRCLE", `${fmt(circle.x)},${fmt(circle.y)}`, `${fmt(circle.radius)}`);
+      }
+      if (createLayers) scr.push("-LAYER", "S", geLmb ? "ADJ-LOT" : layerName("adjoining"), "");
+      for (const segment of [...drawing.adjacentSegments, ...drawing.roadSegments]) {
+        scr.push("_LINE", `${fmt(segment[0].x)},${fmt(segment[0].y)}`,
+          `${fmt(segment[1].x)},${fmt(segment[1].y)}`, "");
+      }
+      for (const lbl of drawing.labels) {
         if (createLayers) {
           let labelKey = "info";
-          if (lbl.isPoint) labelKey = "points";
-          else if (lbl.isAdjoining) labelKey = "adjoining";
-          else if (lbl.isLegAnnotation) labelKey = "measure";
-          scr.push("-LAYER", "S", layerName(labelKey), "");
-        }
-        if (lbl.colorCode) {
-          scr.push("_COLOR", lbl.colorCode);
+          if (geLmb) {
+            const layer = lbl.isPoint
+              ? "LotCorner"
+              : lbl.isAdjoining
+                ? "ADJ-LOT"
+                : lbl.isInside && lbl.isArea
+                  ? "lot-area"
+                  : lbl.isInside
+                    ? "$LOTNO"
+                    : lbl.isLegAnnotation
+                      ? "Txt-Tab"
+                      : "$LOTNO";
+            const color = lbl.isPoint ? "1" :
+              lbl.isAdjoining || lbl.isLotNumber ? "3" :
+                lbl.isInside && lbl.isArea ? "7" :
+                  lbl.isLegAnnotation ? "2" : "7";
+            scr.push("-LAYER", "S", layer, "", "_COLOR", color);
+          } else {
+            if (lbl.isPoint) labelKey = "points";
+            else if (lbl.isAdjoining) labelKey = "adjoining";
+            else if (lbl.isLegAnnotation) labelKey = "measure";
+            scr.push("-LAYER", "S", layerName(labelKey), "");
+          }
         }
         scr.push(
           "_TEXT",
           "_J",
           "_MC",
           `${fmt(lbl.x)},${fmt(lbl.y)}`,
-          `${lbl.height}`,
-          `${lbl.angle}`,
+          `${Number(lbl.height).toFixed(3)}`,
+          `${Number(lbl.angle || 0).toFixed(2)}`,
           lbl.text
         );
-        if (lbl.colorCode) {
-          scr.push("_COLOR", "ByLayer");
-        }
-        previewLabels.push({
-          x: lbl.x,
-          y: lbl.y,
-          height: lbl.height,
-          angle: lbl.angle,
-          text: lbl.text,
-          isPoint: lbl.isPoint,
-          isInside: lbl.isInside,
-          isLegAnnotation: lbl.isLegAnnotation
-        });
+        if (geLmb && createLayers) scr.push("_COLOR", "_BYLAYER");
       }
 
-      const drawing = {
-        vertices: plotVertices,
-        closed: !finalLegReturnsToStart,
-        labels: candidates.map((lbl) => ({
-          x: lbl.x,
-          y: lbl.y,
-          height: lbl.height,
-          angle: lbl.angle,
-          text: lbl.text,
-          isPoint: !!lbl.isPoint,
-          isAdjoining: !!lbl.isAdjoining,
-          isLegAnnotation: !!lbl.isLegAnnotation
-        })),
-        tieSegments: [],
-        titleSegments: [],
-        titleTexts: []
-      };
-
-      let tiePreview = null;
       if (showTieLine && tie && Number.isFinite(tie.dist) && tie.dist > 0) {
         const startPt = vertices[0];
         const azRad =
@@ -3929,22 +6193,104 @@
         const midX = (monument.x + startPt.x) / 2;
         const midY = (monument.y + startPt.y) / 2;
         if (createLayers) scr.push("-LAYER", "S", layerName("tie"), "");
-        scr.push("_TEXT", "_J", "_MC", `${fmt(monument.x)},${fmt(monument.y - cross * 1.8)}`, `${tieHeight}`, "0", monumentText);
-        scr.push("_TEXT", "_J", "_MC", `${fmt(midX)},${fmt(midY)}`, `${Math.max(baseHeight * 0.7, 0.25)}`, "0", tieLabel);
+        scr.push("_TEXT", "_J", "_MC", `${fmt(monument.x)},${fmt(monument.y - cross * 1.8)}`, `${tieHeight.toFixed(3)}`, "0.00", monumentText);
+        scr.push("_TEXT", "_J", "_MC", `${fmt(midX)},${fmt(midY)}`, `${Math.max(baseHeight * 0.7, 0.25).toFixed(3)}`, "0.00", tieLabel);
         drawing.titleTexts.push(
-          { x: monument.x, y: monument.y - cross * 1.8, height: tieHeight, angle: 0, text: monumentText },
-          { x: midX, y: midY, height: Math.max(baseHeight * 0.7, 0.25), angle: 0, text: tieLabel }
+          { x: monument.x, y: monument.y - cross * 1.8, height: tieHeight, angle: 0, text: monumentText, isTie: true, centered: true },
+          { x: midX, y: midY, height: Math.max(baseHeight * 0.7, 0.25), angle: 0, text: tieLabel, isTie: true, centered: true }
         );
-        tiePreview = {
-          x1: monument.x,
-          y1: monument.y,
-          x2: startPt.x,
-          y2: startPt.y,
-          label: monumentText
-        };
       }
 
-      if (showTitleBlock) {
+      if (showTitleBlock && geLmb) {
+        const minX = Math.min(...plotVertices.map((point) => point.x));
+        const maxY = Math.max(...plotVertices.map((point) => point.y));
+        const tableX = minX - 66 * geScale;
+        const topY = maxY + 18 * geScale;
+        const rowHeight = 5 * geScale;
+        const tableWidth = 62 * geScale;
+        const rows = [
+          { text: "TECHNICAL DESCRIPTION", color: "4", height: 2.4 * geScale },
+          { text: "BOUNDARY", color: "3", height: 2 * geScale },
+          { cells: ["LINES", "BEARINGS", "DISTANCES"], color: "3", height: 1.8 * geScale }
+        ];
+        const tieMonument = tie && tie.monument
+          ? tie.monument
+          : document.getElementById("geTieMonument").value.trim();
+        if (tieMonument) {
+          rows.push({
+            text: `Tie lines from ${tieMonument}`,
+            color: "3",
+            height: 1.8 * geScale,
+          });
+          if (tie && tie.bearing && Number.isFinite(tie.dist)) {
+            rows.push({
+              cells: ["BDRY", tie.bearing.cad, `${tie.dist.toFixed(2)} m.`],
+              color: "2",
+              height: 1.8 * geScale
+            });
+          }
+        }
+        for (let index = 0; index < legs.length; index++) {
+          const nextPoint = index === legs.length - 1 ? 1 : index + 2;
+          rows.push({
+            cells: [
+              `${index + 1}-${nextPoint}`,
+              legs[index].cad
+                .replace(/\bdeg(?:rees?)?\.?|°/gi, "%%d")
+                .replace(/(\d+(?:\.\d+)?)d(?=\d)/gi, "$1%%d"),
+              `${legs[index].dist.toFixed(2)} m.`
+            ],
+            color: "2",
+            height: 1.8 * geScale
+          });
+        }
+        const totalHeight = rows.length * rowHeight;
+        const corners = [
+          [{ x: tableX, y: topY }, { x: tableX + tableWidth, y: topY }],
+          [{ x: tableX + tableWidth, y: topY }, { x: tableX + tableWidth, y: topY - totalHeight }],
+          [{ x: tableX + tableWidth, y: topY - totalHeight }, { x: tableX, y: topY - totalHeight }],
+          [{ x: tableX, y: topY - totalHeight }, { x: tableX, y: topY }]
+        ];
+        if (createLayers) scr.push("-LAYER", "S", "Txt-Tab", "");
+        scr.push("_COLOR", "1");
+        corners.forEach((segment) => {
+          scr.push("_LINE", `${fmt(segment[0].x)},${fmt(segment[0].y)}`,
+            `${fmt(segment[1].x)},${fmt(segment[1].y)}`, "");
+          drawing.titleSegments.push(segment);
+        });
+        for (let index = 1; index < rows.length; index++) {
+          const y = topY - index * rowHeight;
+          const segment = [{ x: tableX, y }, { x: tableX + tableWidth, y }];
+          scr.push("_LINE", `${fmt(segment[0].x)},${fmt(y)}`,
+            `${fmt(segment[1].x)},${fmt(y)}`, "");
+          drawing.titleSegments.push(segment);
+        }
+        for (const columnOffset of [19, 41]) {
+          const segment = [
+            { x: tableX + columnOffset * geScale, y: topY - 2 * rowHeight },
+            { x: tableX + columnOffset * geScale, y: topY - totalHeight }
+          ];
+          scr.push("_LINE", `${fmt(segment[0].x)},${fmt(segment[0].y)}`,
+            `${fmt(segment[1].x)},${fmt(segment[1].y)}`, "");
+          drawing.titleSegments.push(segment);
+        }
+        rows.forEach((row, index) => {
+          const y = topY - (index + 0.5) * rowHeight;
+          scr.push("_COLOR", row.color);
+          const cells = row.cells || [row.text || ""];
+          const columns = row.cells ? [1.5, 21, 43] : [1.5];
+          cells.forEach((cell, cellIndex) => {
+            const x = tableX + columns[cellIndex] * geScale;
+            scr.push("_TEXT", "_J", "_ML", `${fmt(x)},${fmt(y)}`,
+              `${row.height.toFixed(3)}`, "0.00", cell);
+            drawing.titleTexts.push({
+              x, y, height: row.height, angle: 0, text: cell,
+              centered: false, isTableText: true, colorCode: row.color
+            });
+          });
+        });
+        scr.push("_COLOR", "_BYLAYER");
+      } else if (showTitleBlock) {
         const meta = currentState.meta || {};
         const computedArea = computeTraverseArea(legs);
         const rows = [
@@ -3997,15 +6343,22 @@
         const textHeight = Math.max(baseHeight * 0.85, 0.3);
         rows.forEach((row, index) => {
           const ty = by + blockHeight - (index + 0.5) * rowHeight;
-          scr.push("_TEXT", "_J", "_ML", `${fmt(bx + 2)},${fmt(ty)}`, `${textHeight}`, "0", row);
-          drawing.titleTexts.push({ x: bx + 2, y: ty, height: textHeight, angle: 0, text: row });
+          scr.push("_TEXT", "_J", "_ML", `${fmt(bx + 2)},${fmt(ty)}`, `${textHeight.toFixed(3)}`, "0.00", row);
+          drawing.titleTexts.push({
+            x: bx + 2,
+            y: ty,
+            height: textHeight,
+            angle: 0,
+            text: row,
+            centered: false
+          });
         });
       }
 
       scr.push("");
       document.getElementById("scrOutput").textContent = scr.join("\n");
       currentState.drawing = drawing;
-      drawPreview(plotVertices, previewLabels, scaleText, tiePreview);
+      drawPreview(drawing, scaleText);
     }
 
     function downloadScr() {
@@ -4055,16 +6408,53 @@
     }
 
     function buildDxf(drawing) {
+      if (drawing && drawing.geGeometry) {
+        return buildGeGeometryDxf(drawing.geGeometry);
+      }
       const out = [];
       const push = (...values) => out.push(...values);
-      const styleName = document.getElementById("textStyle")
+      const geLmb = document.getElementById("layerPreset").value === "ge_lmb";
+      const styleName = geLmb
+        ? "romans"
+        : document.getElementById("textStyle")
         ? document.getElementById("textStyle").value.trim() || "STANDARD"
         : "STANDARD";
 
-      push("0", "SECTION", "2", "HEADER", "9", "$ACADVER", "1", "AC1009", "9", "$INSUNITS", "70", "6", "0", "ENDSEC");
-      push("0", "SECTION", "2", "TABLES", "0", "TABLE", "2", "LAYER", "70", String(Object.keys(LAYER_DEFAULTS).length));
-      Object.keys(LAYER_DEFAULTS).forEach((key) => {
-        push("0", "LAYER", "2", layerName(key), "70", "0", "62", layerColor(key), "6", "CONTINUOUS");
+      push(
+        "0", "SECTION", "2", "HEADER",
+        "9", "$ACADVER", "1", geLmb ? "AC1015" : "AC1009",
+        "9", "$INSUNITS", "70", "6",
+        ...(geLmb ? ["9", "$AUNITS", "70", "4", "9", "$AUPREC", "70", "4", "9", "$LUNITS", "70", "2", "9", "$LUPREC", "70", "4"] : []),
+        "0", "ENDSEC",
+        "0", "SECTION", "2", "TABLES"
+      );
+      if (geLmb) {
+        push(
+          "0", "TABLE", "2", "LTYPE", "70", "2",
+          "0", "LTYPE", "2", "CONTINUOUS", "70", "0", "3", "Solid line", "72", "65", "73", "0", "40", "0",
+          "0", "LTYPE", "2", "HIDDEN", "70", "0", "3", "Hidden __ __ __", "72", "65", "73", "2", "40", "0.5", "49", "-0.25", "74", "0", "49", "0.25", "74", "0",
+          "0", "ENDTAB"
+        );
+      }
+      const dxfLayers = geLmb
+        ? [
+            ["LOT", "5", "CONTINUOUS"],
+            ["ADJ-LOT", "8", "HIDDEN"],
+            ["LotCorner", "1", "CONTINUOUS"],
+            ["Mons", "2", "CONTINUOUS"],
+            ["$LOTNO", "3", "CONTINUOUS"],
+            ["lot-area", "7", "CONTINUOUS"],
+            ["Txt-Tab", "1", "CONTINUOUS"],
+            ["Corners", "9", "CONTINUOUS"],
+            ["$LotPrep", "3", "CONTINUOUS"],
+            ["ERYA", "2", "CONTINUOUS"]
+          ]
+        : Object.keys(LAYER_DEFAULTS).map((key) => [
+            layerName(key), layerColor(key), "CONTINUOUS"
+          ]);
+      push("0", "TABLE", "2", "LAYER", "70", String(dxfLayers.length));
+      dxfLayers.forEach(([name, color, linetype]) => {
+        push("0", "LAYER", "2", name, "70", "0", "62", color, "6", linetype);
       });
       push("0", "ENDTAB");
       push("0", "TABLE", "2", "STYLE", "70", "1");
@@ -4078,39 +6468,66 @@
       });
       push("0", "SEQEND");
 
-      const addLine = (a, b, layerKey) => {
+      const addLine = (a, b, layerKey, color, linetype) => {
         push(
           "0", "LINE", "8", layerName(layerKey),
           "10", a.x.toFixed(4), "20", a.y.toFixed(4), "30", "0",
-          "11", b.x.toFixed(4), "21", b.y.toFixed(4), "31", "0"
+          "11", b.x.toFixed(4), "21", b.y.toFixed(4), "31", "0",
+          ...(color ? ["62", String(color)] : []),
+          ...(linetype ? ["6", linetype] : [])
         );
       };
+      (drawing.cornerCircles || []).forEach((circle) => {
+        push(
+          "0", "CIRCLE", "8", geLmb ? "Mons" : layerName("points"),
+          "10", circle.x.toFixed(4), "20", circle.y.toFixed(4), "30", "0",
+          "40", circle.radius.toFixed(4),
+          ...(geLmb ? ["62", "2"] : [])
+        );
+      });
+      [...(drawing.adjacentSegments || []), ...(drawing.roadSegments || [])]
+        .forEach((segment) => addLine(segment[0], segment[1], "adjoining", geLmb ? 8 : null, geLmb ? "HIDDEN" : null));
+      (drawing.centerSegments || []).forEach((segment) =>
+        addLine(segment[0], segment[1], geLmb ? "north" : "north", geLmb ? 1 : null)
+      );
       (drawing.tieSegments || []).forEach((segment) => addLine(segment[0], segment[1], "tie"));
       (drawing.titleSegments || []).forEach((segment) => addLine(segment[0], segment[1], "title"));
 
-      const addText = (item, layerKey, centered) => {
+      const addText = (item, layerKey, centered, layerOverride, colorOverride) => {
         push(
-          "0", "TEXT", "8", layerName(layerKey),
+          "0", "TEXT", "8", layerOverride || layerName(layerKey),
           "10", item.x.toFixed(4), "20", item.y.toFixed(4), "30", "0",
           "40", Number(item.height).toFixed(3),
           "1", String(item.text),
           "50", Number(item.angle || 0).toFixed(2),
           "7", styleName,
+          ...(colorOverride ? ["62", String(colorOverride)] : []),
           "72", centered ? "1" : "0", "73", "2",
           "11", item.x.toFixed(4), "21", item.y.toFixed(4), "31", "0"
         );
       };
       (drawing.labels || []).forEach((label) => {
-        const key = label.isPoint
-          ? "points"
-          : label.isAdjoining
-            ? "adjoining"
-            : label.isLegAnnotation
-              ? "measure"
-              : "info";
-        addText(label, key, true);
+        const key = label.isPoint ? "points" :
+          label.isAdjoining ? "adjoining" :
+            label.isLegAnnotation ? "measure" : "info";
+        const layer = geLmb
+          ? label.isPoint ? "LotCorner" :
+            label.isAdjoining ? "ADJ-LOT" :
+              label.isInside && label.isArea ? "lot-area" :
+                label.isInside ? "$LOTNO" :
+                  label.isLegAnnotation ? "Txt-Tab" : "$LOTNO"
+          : null;
+        const color = geLmb
+          ? label.isPoint ? 1 :
+            label.isAdjoining || label.isLotNumber ? 3 :
+              label.isInside && label.isArea ? 7 :
+                label.isLegAnnotation ? 2 : 7
+          : null;
+        addText(label, key, true, layer, color);
       });
-      (drawing.titleTexts || []).forEach((item) => addText(item, "title", false));
+      (drawing.titleTexts || []).forEach((item) =>
+        addText(item, "title", item.centered !== false, geLmb ? "Txt-Tab" : null, geLmb ? Number(item.colorCode || 7) : null)
+      );
 
       push("0", "ENDSEC", "0", "EOF");
       return out.join("\r\n");
@@ -4127,6 +6544,104 @@
       link.download = "land_title_plot.dxf";
       link.click();
       URL.revokeObjectURL(link.href);
+    }
+
+    function geMetadataValues() {
+      const read = (id) => document.getElementById(id).value.trim();
+      return {
+        planType: read("gePlanType"),
+        claimant: read("geClaimant"),
+        urbanCode: read("geUrbanCode"),
+        barangay: read("geBarangay"),
+        municipality: read("geMunicipality"),
+        province: read("geProvince"),
+        island: read("geIsland"),
+        tieMonument: read("geTieMonument"),
+        surveyDate: read("geSurveyDate"),
+        geName: read("geName"),
+        prcId: read("gePrcId"),
+        prcDate: read("gePrcDate"),
+        ptrNo: read("gePtrNo"),
+        ptrDate: read("gePtrDate"),
+        tin: read("geTin"),
+        denrRegion: read("geDenrRegion"),
+        office: read("geOffice"),
+        assistantChief: read("geAssistantChief"),
+        assistantChiefTitle: read("geAssistantChiefTitle"),
+        chiefName: read("geChiefName"),
+        chiefTitle: read("geChiefTitle"),
+        note1: read("geNote1"),
+        note2: read("geNote2")
+      };
+    }
+
+    function fittingGeScale(vertices, preferredScale) {
+      const standards = [100, 200, 300, 400, 500, 1000, 1500, 2000, 4000];
+      const xs = vertices.map((point) => point.x);
+      const ys = vertices.map((point) => point.y);
+      const halfWidth = (Math.max(...xs) - Math.min(...xs)) / 2;
+      const halfHeight = (Math.max(...ys) - Math.min(...ys)) / 2;
+      const fits = (denominator) =>
+        halfWidth <= 130 * denominator / 1000 &&
+        halfHeight <= 190 * denominator / 1000;
+      return standards.includes(preferredScale) && fits(preferredScale)
+        ? preferredScale
+        : standards.find(fits) || null;
+    }
+
+    async function downloadGeDxf() {
+      let drawing = currentState.drawing;
+      if (!drawing || !drawing.vertices || drawing.vertices.length < 3) {
+        return alert("Parse a land title first!");
+      }
+      const preferredScale = Number(document.getElementById("drawingScale").value) || 100;
+      const selectedScale = fittingGeScale(drawing.vertices, preferredScale);
+      if (!selectedScale) {
+        return alert("The lot does not fit the LMB sheet at the largest supported scale.");
+      }
+      if (selectedScale !== preferredScale) {
+        document.getElementById("drawingScale").value = String(selectedScale);
+        buildScrAndPreview();
+        drawing = currentState.drawing;
+      }
+      const payload = {
+        drawing: {
+          vertices: drawing.vertices,
+          labels: drawing.labels,
+          adjacentSegments: drawing.adjacentSegments,
+          roadSegments: drawing.roadSegments,
+          centerSegments: drawing.centerSegments
+        },
+        legs: currentState.legs,
+        metadata: geMetadataValues(),
+        tie: currentState.tie || null,
+        lotTitle: document.getElementById("lotTitleInput").value.trim() || "LOT_1",
+        planRef: document.getElementById("planRefInput").value.trim(),
+        areaLabel: document.getElementById("areaInput").value.trim(),
+        computedArea: computeTraverseArea(currentState.legs),
+        scale: Number(document.getElementById("drawingScale").value) || 100,
+        includeTechnicalTable: document.getElementById("showTitleBlock").checked
+      };
+      try {
+        const response = await fetch(GE_DXF_API_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        if (!response.ok) {
+          const error = await response.json().catch(() => ({}));
+          throw new Error(error.error || `GE DXF export returned HTTP ${response.status}.`);
+        }
+        const blob = await response.blob();
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(blob);
+        link.download = "lmb_c1a.dxf";
+        link.click();
+        URL.revokeObjectURL(link.href);
+      } catch (error) {
+        console.error(error);
+        alert(`Could not export GE LMB DXF: ${error.message}`);
+      }
     }
 
     function collectSession() {
@@ -4149,7 +6664,34 @@
           textHeight: read("textHeight"),
           labelOffset: read("labelOffset"),
           drawingScale: read("drawingScale"),
-          textStyle: read("textStyle")
+          textStyle: read("textStyle"),
+          layerPreset: read("layerPreset"),
+          cadOutputFormat: read("cadOutputFormat"),
+          previewMode: read("previewMode"),
+          ollamaModel: read("ollamaModel"),
+          gePlanType: read("gePlanType"),
+          geClaimant: read("geClaimant"),
+          geUrbanCode: read("geUrbanCode"),
+          geBarangay: read("geBarangay"),
+          geMunicipality: read("geMunicipality"),
+          geProvince: read("geProvince"),
+          geIsland: read("geIsland"),
+          geTieMonument: read("geTieMonument"),
+          geSurveyDate: read("geSurveyDate"),
+          geName: read("geName"),
+          gePrcId: read("gePrcId"),
+          gePrcDate: read("gePrcDate"),
+          gePtrNo: read("gePtrNo"),
+          gePtrDate: read("gePtrDate"),
+          geTin: read("geTin"),
+          geDenrRegion: read("geDenrRegion"),
+          geOffice: read("geOffice"),
+          geAssistantChief: read("geAssistantChief"),
+          geAssistantChiefTitle: read("geAssistantChiefTitle"),
+          geChiefName: read("geChiefName"),
+          geChiefTitle: read("geChiefTitle"),
+          geNote1: read("geNote1"),
+          geNote2: read("geNote2")
         },
         options: {
           autoFixClosure: read("autoFixClosure"),
@@ -4182,6 +6724,8 @@
       if (!file) return;
       try {
         const data = JSON.parse(await file.text());
+        scanSourceRawText = "";
+        scanIntegrityWarnings = [];
         const write = (id, value) => {
           const element = document.getElementById(id);
           if (!element || value === undefined || value === null) return;
@@ -4198,6 +6742,16 @@
         processTitle(true);
         // Restore the user's own labels after processTitle refreshes them from the text.
         Object.entries(data.fields || {}).forEach(([id, value]) => write(id, value));
+        const requestedOutputFormat = data.fields && data.fields.cadOutputFormat
+          ? data.fields.cadOutputFormat
+          : data.fields && (data.fields.previewMode === "sheet" || data.fields.previewMode === "ge_sheet")
+            ? "ge_sheet"
+            : "ge_lot_only";
+        const savedOutputFormat = requestedOutputFormat === "ge_lot_only"
+          ? "ge_lot_only"
+          : "ge_sheet";
+        write("cadOutputFormat", savedOutputFormat);
+        write("previewMode", savedOutputFormat);
         buildScrAndPreview();
         if (Array.isArray(data.legs) && data.legs.length === currentState.legs.length && data.legs.length) {
           currentState.legs = data.legs.map((leg) => ({ ...leg }));
@@ -4215,14 +6769,52 @@
     }
 
     buildLayerSettings();
+    document.getElementById("refreshOllama").addEventListener("click", refreshOllamaModels);
+    function syncCadOutputFormat(value, rebuild = true) {
+      const outputFormat = value === "ge_lot_only" ? "ge_lot_only" : "ge_sheet";
+      document.getElementById("cadOutputFormat").value = outputFormat;
+      document.getElementById("previewMode").value = outputFormat;
+      if (rebuild && currentState.legs.length) buildScrAndPreview();
+    }
+
+    document.getElementById("cadOutputFormat").addEventListener("change", (event) => {
+      syncCadOutputFormat(event.target.value);
+    });
+    document.getElementById("previewMode").addEventListener("change", (event) => {
+      syncCadOutputFormat(event.target.value);
+    });
+    document.querySelectorAll("#geMetadataPanel input, #geMetadataPanel textarea, #geMetadataPanel select")
+      .forEach((input) => input.addEventListener("input", () => {
+        if (currentState.legs.length) buildScrAndPreview();
+      }));
+    document.getElementById("layerPreset").value = "ge_lmb";
     document.getElementById("lotPicker").addEventListener("change", (event) => {
       switchLot(Number(event.target.value));
+    });
+
+    document.getElementById("encumbranceBody").addEventListener("click", (event) => {
+      const button = event.target.closest("[data-encumbrance-index]");
+      if (!button) return;
+      const entry = scannedEncumbrances[Number(button.dataset.encumbranceIndex)];
+      const technical = entry && (entry.technical_description || entry.technicalDescription);
+      if (!technical) return;
+      const textarea = document.getElementById("titleText");
+      textarea.value = technical;
+      scanSourceRawText = technical;
+      processTitle(true);
+      document.getElementById("ocrStatus").textContent =
+        `Loaded embedded technical description from Entry No. ${entry.entry_no || entry.entryNo || "—"}.`;
+    });
+    document.getElementById("includeEncumbranceNotes").addEventListener("change", () => {
+      processTitle(false);
     });
 
     let titleUpdateTimer;
     document.getElementById("titleText").addEventListener("input", () => {
       // A manual edit supersedes the OCR checks for the previous text.
       scanIntegrityWarnings = [];
+      scanSourceRawText = "";
+      renderEncumbrances(parseEncumbrancesClient(document.getElementById("titleText").value));
       const pickerRow = document.getElementById("lotPickerRow");
       if (!switchingLot && pickerRow && !pickerRow.classList.contains("visible")) {
         refreshLotPicker(document.getElementById("titleText").value);
@@ -4232,6 +6824,7 @@
     });
 
     processTitle(true);
+    refreshOllamaModels();
   </script>
 </body>
 </html>

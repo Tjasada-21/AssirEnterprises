@@ -1,4 +1,5 @@
 import base64
+import io
 import json
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -9,6 +10,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 import cv2
+import ezdxf
 import numpy as np
 
 from scan_title import (
@@ -22,6 +24,7 @@ from scan_title import (
     _suppress_red_stamps,
     _deep_read_image,
     correct_title_ocr_text,
+    extract_encumbrances,
     get_ocr,
     main,
     parse_crop_box,
@@ -45,6 +48,53 @@ SAMPLE_TITLE_OCR = (
     "IT IS HEREBY CERTIFIED."
 )
 
+TABULAR_TITLE_OCR = """\
+LOT NO: 2639-B-3-C-1-W, PLAN NO: PSD-04-266352
+LINE BEARING DISTANCE
+1-2 N. 72 deg. 21' 00" E.. 60.63 m.
+2-3 S. 17 deg. 26' 00" E.. 16.61 m.
+3-4 S. 72 deg. 35' 00" W.. 23.37 m.
+4-5 S. 17 deg. 12' 00" E.. 9.92 m.
+5-6 S. 72 deg 35' N 38.50 m.
+6-1 N. 14 deg. 39' 00" W.. 26.32 m.
+AREA: ONE THOUSAND THREE HUNDRED EIGHTY SIX (1,386) SQUARE METERS, MORE OR LESS
+"""
+
+MULTIPAGE_ETITLE_OCR = """\
+--- title.pdf (Page 1) ---
+Page No.: 1
+TCT No.: T-123456
+LOT NO: LOT 2639-B-4-B-2-D-3-C-1
+PLAN NO: PSD-04-287291
+LOCATION: Barangay San Roque, Municipality of Lipa, Batangas
+(Continued on next page)
+--- title.pdf (Page 2) ---
+Page No.: 2
+(Continued from page 1)
+BOUNDARIES:
+LINE | DIRECTION | ADJOINING LOT(S)
+1-2 | NORTHWEST | LOT 2640, PSD-
+04-280248
+2-3 | NORTHEAST | ROAD
+  (ALSO KNOWN AS EAST ACCESS)
+3-4 | SOUTHEAST | LOT 2639-B-4
+4-1 | SOUTHWEST | LOT 2639-B-4-B-2-D-3-C-2
+TIE POINT: BBM NO. 31, CAD 218, LIPA CADASTRE
+TO CORNER 1: N. 84 ° 48 ` E., 123.45 m.
+LINE | BEARING | DISTANCE
+1-2 | N. 0 ° 00 ` E. | 100.00 m.
+2-3 | S. 90 ° 00 ` E. | 50.00 m.
+3-4 | S. 0 ° 00 ` W. | 100.00 m.
+4-1 | N. 90 ° 00 ` W. | 50.00 m.
+AREA: 5,000 SQ.M.
+MEMORANDUM OF ENCUMBRANCES
+Entry No. 10: Mortgage in favor of a creditor.
+Entry No. 11: CANCELLATION OF ENTRY NO. 10.
+Entry No. 12: Right-of-Way. Beginning at point 1; thence N. 0 deg. 00' 00" E., 5.00 m. to point 2; thence S. 0 deg. 00' 00" E., 5.00 m. to point 3; thence S. 0 deg. 00' 00" W., 5.00 m. to point 4; thence N. 0 deg. 00' 00" W., 5.00 m. to the point of beginning; containing an area of 25 SQUARE METERS.
+Entry No. 13: Rule 74 lien dated January 1, 2020.
+Entry No. 14: Adverse Claim.
+"""
+
 
 class DeepReadClientTests(unittest.TestCase):
     def test_sends_cropped_image_to_local_ollama_vision_model(self) -> None:
@@ -63,12 +113,213 @@ class DeepReadClientTests(unittest.TestCase):
         self.assertEqual(request.full_url, "http://127.0.0.1:11434/api/chat")
         self.assertEqual(payload["model"], "qwen2.5vl:3b")
         self.assertFalse(payload["stream"])
+        self.assertFalse(payload["think"])
+        self.assertEqual(
+            payload["options"],
+            {
+                "temperature": 0.1,
+                "repeat_penalty": 1.08,
+                "repeat_last_n": 64,
+                "num_ctx": 16384,
+                "num_predict": 2048,
+            },
+        )
         encoded_image = base64.b64decode(payload["messages"][0]["images"][0])
         resized_image = cv2.imdecode(np.frombuffer(encoded_image, dtype=np.uint8), cv2.IMREAD_COLOR)
         self.assertEqual(resized_image.shape[:2], (1200, 1600))
         self.assertIn("Do not infer", payload["messages"][0]["content"])
+        self.assertIn("decorative dot leaders", payload["messages"][0]["content"])
+        self.assertIn(
+            "Return plain text only — do not use Markdown formatting such as **bold**, *italics*, # headings, or code fences.",
+            payload["messages"][0]["content"],
+        )
         open_url.assert_called_once_with(request, timeout=180)
         self.assertEqual(transcription, "Beginning at point 1; thence N. 10 deg. E. 5 m.")
+
+    def test_strips_markdown_from_vision_output_without_changing_decree(self) -> None:
+        image = np.full((120, 180, 3), 255, dtype=np.uint8)
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.read.return_value = json.dumps(
+            {
+                "message": {
+                    "content": (
+                        "# **Transfer Certificate of Title**\n"
+                        "**Property Registration Decree**\n"
+                        "**Decree No.:** 631880"
+                    )
+                }
+            }
+        ).encode("utf-8")
+
+        with patch("scan_title.urlopen", return_value=response):
+            transcription = _deep_read_image(image)
+
+        self.assertEqual(
+            transcription,
+            "Transfer Certificate of Title\n"
+            "Property Registration Decree\n"
+            "Decree No.: 631880",
+        )
+        corrected = correct_title_ocr_text(transcription)
+        self.assertIn("Property Registration Decree", corrected)
+        self.assertIn("Decree No.: 631880", corrected)
+        self.assertNotIn("deg deg", corrected.lower())
+        self.assertNotIn("**", corrected)
+
+    def test_preserves_technical_description_inside_markdown_code_fence(self) -> None:
+        image = np.full((120, 180, 3), 255, dtype=np.uint8)
+        description = (
+            "TECHNICAL DESCRIPTION\n"
+            "Beginning at a point marked 1; thence N. 84 deg. 48' 00\" E., "
+            "123.45 m. to point 2;\n"
+            "thence S. 10 deg. 00' 00\" E., 24.00 m. to point 3."
+        )
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.read.return_value = json.dumps(
+            {"message": {"content": f"```text\n{description}\n```"}}
+        ).encode("utf-8")
+
+        with patch("scan_title.urlopen", return_value=response):
+            transcription = _deep_read_image(image)
+
+        self.assertEqual(transcription, description)
+        self.assertIn("N. 84 deg. 48' 00\" E., 123.45 m.", transcription)
+        self.assertIn("S. 10 deg. 00' 00\" E., 24.00 m.", transcription)
+
+    def test_retries_empty_content_and_reports_ollama_diagnostics(self) -> None:
+        image = np.full((1800, 2400, 3), 255, dtype=np.uint8)
+
+        def ollama_response(done_reason: str, prompt_eval_count: int) -> MagicMock:
+            response = MagicMock()
+            response.__enter__.return_value = response
+            response.read.return_value = json.dumps(
+                {
+                    "message": {"content": "", "thinking": ""},
+                    "done_reason": done_reason,
+                    "prompt_eval_count": prompt_eval_count,
+                    "eval_count": 0,
+                }
+            ).encode("utf-8")
+            return response
+
+        with patch(
+            "scan_title.urlopen",
+            side_effect=[
+                ollama_response("length", 17),
+                ollama_response("stop", 23),
+            ],
+        ) as open_url:
+            with self.assertRaisesRegex(
+                RuntimeError,
+                r"Local Ollama \(qwen2\.5vl:3b\) returned empty transcription "
+                r"\(done_reason='stop', prompt_eval_count=23, eval_count=0, "
+                r"thinking_chars=0\)\.",
+            ):
+                _deep_read_image(image)
+
+        self.assertEqual(open_url.call_count, 2)
+        payloads = [
+            json.loads(call.args[0].data.decode("utf-8"))
+            for call in open_url.call_args_list
+        ]
+        self.assertFalse(payloads[0]["think"])
+        self.assertEqual(payloads[0]["options"]["repeat_penalty"], 1.08)
+        self.assertFalse(payloads[1]["think"])
+        self.assertEqual(payloads[1]["options"]["repeat_penalty"], 1.05)
+        self.assertEqual(
+            payloads[1]["messages"][0]["content"],
+            "Transcribe all printed text in this land title image verbatim as plain text.",
+        )
+        retry_image = base64.b64decode(payloads[1]["messages"][0]["images"][0])
+        resized_retry_image = cv2.imdecode(
+            np.frombuffer(retry_image, dtype=np.uint8), cv2.IMREAD_COLOR
+        )
+        self.assertEqual(resized_retry_image.shape[:2], (960, 1280))
+
+    def test_uses_thinking_text_when_retry_content_is_empty(self) -> None:
+        image = np.full((120, 180, 3), 255, dtype=np.uint8)
+        responses = []
+        for thinking in ("", "Beginning at point 1; thence N. 10 deg. E. 5 m."):
+            response = MagicMock()
+            response.__enter__.return_value = response
+            response.read.return_value = json.dumps(
+                {"message": {"content": "", "thinking": thinking}}
+            ).encode("utf-8")
+            responses.append(response)
+
+        with patch("scan_title.urlopen", side_effect=responses):
+            transcription = _deep_read_image(image)
+
+        self.assertEqual(
+            transcription,
+            "Beginning at point 1; thence N. 10 deg. E. 5 m.",
+        )
+
+    def test_retries_token_repeat_limit_with_safer_vision_options(self) -> None:
+        image = np.full((1800, 2400, 3), 255, dtype=np.uint8)
+        def repeat_error() -> HTTPError:
+            return HTTPError(
+                "http://127.0.0.1:11434/api/chat",
+                500,
+                "Internal Server Error",
+                None,
+                io.BytesIO(
+                    b'{"error":"prediction aborted, token repeat limit reached"}'
+                ),
+            )
+
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.read.return_value = json.dumps(
+            {"message": {"content": "Transcription succeeded."}}
+        ).encode("utf-8")
+
+        with patch.dict("os.environ", {"OLLAMA_VISION_CPU": "0"}):
+            with patch(
+                "scan_title.urlopen",
+                side_effect=[repeat_error(), repeat_error(), response],
+            ) as open_url:
+                transcription = _deep_read_image(image)
+
+        requests = [call.args[0] for call in open_url.call_args_list]
+        payloads = [json.loads(request.data.decode("utf-8")) for request in requests]
+        self.assertEqual(transcription, "Transcription succeeded.")
+        self.assertEqual(len(payloads), 3)
+        self.assertEqual(payloads[0]["options"]["repeat_penalty"], 1.08)
+        self.assertNotIn("num_gpu", payloads[0]["options"])
+        self.assertEqual(payloads[1]["options"]["repeat_penalty"], 1.22)
+        self.assertEqual(payloads[1]["options"]["temperature"], 0.2)
+        self.assertNotIn("num_gpu", payloads[1]["options"])
+        self.assertEqual(payloads[2]["options"]["repeat_penalty"], 1.22)
+        self.assertEqual(payloads[2]["options"]["num_gpu"], 0)
+        retry_prompt = payloads[1]["messages"][0]["content"]
+        cpu_retry_prompt = payloads[2]["messages"][0]["content"]
+        self.assertIn("Request ID:", retry_prompt)
+        self.assertIn("Request ID:", cpu_retry_prompt)
+        self.assertNotEqual(retry_prompt, cpu_retry_prompt)
+        retry_image = base64.b64decode(payloads[1]["messages"][0]["images"][0])
+        resized_retry_image = cv2.imdecode(
+            np.frombuffer(retry_image, dtype=np.uint8), cv2.IMREAD_COLOR
+        )
+        self.assertEqual(resized_retry_image.shape[:2], (960, 1280))
+        self.assertEqual([call.kwargs["timeout"] for call in open_url.call_args_list], [180] * 3)
+
+    def test_environment_variable_forces_cpu_vision_on_first_attempt(self) -> None:
+        image = np.full((20, 30, 3), 255, dtype=np.uint8)
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.read.return_value = json.dumps(
+            {"message": {"content": "Transcription succeeded."}}
+        ).encode("utf-8")
+
+        with patch.dict("os.environ", {"OLLAMA_VISION_CPU": "1"}):
+            with patch("scan_title.urlopen", return_value=response) as open_url:
+                _deep_read_image(image)
+
+        payload = json.loads(open_url.call_args.args[0].data.decode("utf-8"))
+        self.assertEqual(payload["options"]["num_gpu"], 0)
 
 
 class QuietScanHandler(ScanHandler):
@@ -228,6 +479,26 @@ class ScannedTextCleanupTests(unittest.TestCase):
             "along line 1-2 by Lot 10-1-2",
         )
 
+    def test_preserves_hyphenated_lot_codes_and_repairs_plan_digit_confusions(self) -> None:
+        self.assertEqual(
+            correct_title_ocr_text("LOT 2639-B-4-B-2-D-3-B, PSD-04-28024B"),
+            "LOT 2639-B-4-B-2-D-3-B, PSD-04-280248",
+        )
+        self.assertEqual(
+            correct_title_ocr_text("PSD-04-28O248"),
+            "PSD-04-280248",
+        )
+        self.assertEqual(
+            correct_title_ocr_text("PSD-4A-001260"),
+            "PSD-4A-001260",
+        )
+
+    def test_does_not_split_digit_attached_to_a_hyphenated_lot_segment(self) -> None:
+        self.assertEqual(
+            correct_title_ocr_text("LOT 2639-B-4-B-2-D3-C-1"),
+            "LOT 2639-B-4-B-2-D3-C-1",
+        )
+
     def test_splits_a_glued_run_of_title_words(self) -> None:
         cleaned = correct_title_ocr_text(
             "Boundedonthenw. containinganareaofNINEHUNDREDSEVENTYFIVE"
@@ -268,6 +539,65 @@ class ReadingIntegrityTests(unittest.TestCase):
         self.assertIn("10.11 m. to point 5", summary)
         self.assertNotIn("to point 4;", summary)
         self.assertTrue(any("missing or duplicated" in issue for issue in issues))
+
+
+class TabularTraverseTests(unittest.TestCase):
+    def test_normalizes_table_and_infers_only_quadrant_supported_by_area_and_closure(self) -> None:
+        summary, issues = summarize_title_with_issues(TABULAR_TITLE_OCR)
+
+        self.assertIn("Lot 2639-B-3-C-1-W | PSD-04-266352", summary)
+        self.assertEqual(summary.lower().count("thence"), 6)
+        self.assertIn(
+            'thence S. 72 deg. 35\' 00" W., 38.50 m. to point 6;',
+            summary,
+        )
+        self.assertIn("AREA = 1,386.00 SQ.M.", summary)
+        self.assertTrue(any("inferred as W" in issue for issue in issues))
+
+    def test_does_not_infer_table_quadrant_when_stated_area_conflicts(self) -> None:
+        scanned = TABULAR_TITLE_OCR.replace("(1,386)", "(99,999)")
+
+        summary, issues = summarize_title_with_issues(scanned)
+
+        self.assertNotIn("thence", summary.lower())
+        self.assertTrue(any("no unique solution" in issue for issue in issues))
+
+
+class ModernEtitlesAndEncumbranceTests(unittest.TestCase):
+    def test_converts_stitched_lra_109d_tables_and_heals_wrapped_plan_numbers(self) -> None:
+        summary, issues = summarize_title_with_issues(MULTIPAGE_ETITLE_OCR)
+
+        self.assertIn("Lot 2639-B-4-B-2-D-3-C-1 | PSD-04-287291", summary)
+        self.assertIn("Lipa, Batangas", summary)
+        self.assertIn("Bounded on the NW.", summary)
+        self.assertIn("by LOT 2640, PSD-04-280248", summary)
+        self.assertIn("by ROAD (ALSO KNOWN AS EAST ACCESS)", summary)
+        self.assertIn('Beginning at a point marked "1" on plan', summary)
+        self.assertIn("N. 84 deg. 48' 00\" E.", summary)
+        self.assertEqual(summary.lower().count("thence"), 4)
+        self.assertIn("containing an area of 5,000 SQUARE METERS.", summary)
+        self.assertNotIn("Entry No. 12", summary)
+        self.assertFalse(any("no unique solution" in issue for issue in issues))
+
+    def test_extracts_cancellations_expired_liens_and_embedded_right_of_way(self) -> None:
+        entries = extract_encumbrances(MULTIPAGE_ETITLE_OCR)
+        by_number = {entry["entry_no"]: entry for entry in entries}
+
+        self.assertEqual(by_number["10"]["status"], "CANCELLED")
+        self.assertEqual(by_number["11"]["cancels"], ["10"])
+        self.assertEqual(by_number["12"]["status"], "ACTIVE")
+        self.assertEqual(by_number["13"]["status"], "EXPIRED")
+        self.assertEqual(by_number["14"]["status"], "LEGAL ALERT")
+        self.assertEqual(
+            by_number["12"]["technical_description"].lower().count("thence"),
+            4,
+        )
+
+    def test_normalizes_grave_and_acute_minute_marks(self) -> None:
+        cleaned = correct_title_ocr_text("thence N. 84 ° 48 ` E, 12.34 m.")
+
+        self.assertIn('N. 84 deg. 48\' 00" E.', cleaned)
+        self.assertIn("(LRA) PSD-406380", correct_title_ocr_text("(LRA) PSD-\n406380"))
 
 
 class TraverseDirectionRepairTests(unittest.TestCase):
@@ -324,6 +654,15 @@ class SummarizeTitleForPlottingTests(unittest.TestCase):
         self.assertEqual(
             summarize_title_for_plotting("TCT 12345, registered owner"),
             correct_title_ocr_text("TCT 12345, registered owner"),
+        )
+
+    def test_extracts_subject_lot_after_lot_no_label_without_traverse(self) -> None:
+        self.assertEqual(
+            summarize_title_for_plotting(
+                "LOT NO: LOT 2639-B-4-B-2-D-3-C-1, "
+                "PLAN NO: PSD-04-287291"
+            ),
+            "Lot 2639-B-4-B-2-D-3-C-1 | PSD-04-287291",
         )
 
     def test_accepts_leg_with_missing_minute_and_second_marks(self) -> None:
@@ -665,6 +1004,35 @@ class CorrectionEndpointTests(unittest.TestCase):
         self.assertIn("Lot 10-I-3-B | PSD-04-187374 | Rosario, Batangas", result["text"])
         self.assertNotIn("Owner:", result["text"])
 
+    def test_correct_endpoint_returns_tabular_inference_warnings(self) -> None:
+        request = Request(
+            f"http://127.0.0.1:{self.server.server_port}/correct",
+            data=json.dumps({"text": TABULAR_TITLE_OCR}).encode("utf-8"),
+            headers={"Content-Type": "application/json", "Origin": "null"},
+            method="POST",
+        )
+
+        with urlopen(request, timeout=5) as response:
+            result = json.loads(response.read().decode("utf-8"))
+
+        self.assertIn('thence S. 72 deg. 35\' 00" W., 38.50 m.', result["text"])
+        self.assertTrue(any("inferred as W" in warning for warning in result["warnings"]))
+
+    def test_correct_endpoint_returns_encumbrances_separately(self) -> None:
+        request = Request(
+            f"http://127.0.0.1:{self.server.server_port}/correct",
+            data=json.dumps({"text": MULTIPAGE_ETITLE_OCR}).encode("utf-8"),
+            headers={"Content-Type": "application/json", "Origin": "null"},
+            method="POST",
+        )
+
+        with urlopen(request, timeout=5) as response:
+            result = json.loads(response.read().decode("utf-8"))
+
+        self.assertIn("encumbrances", result)
+        self.assertEqual(len(result["encumbrances"]), 5)
+        self.assertNotIn("Entry No. 12", result["text"])
+
     def test_scan_endpoint_applies_optional_crop_header(self) -> None:
         image = np.full((20, 30, 3), 255, dtype=np.uint8)
         encoded_ok, encoded = cv2.imencode(".jpg", image)
@@ -742,6 +1110,45 @@ class CorrectionEndpointTests(unittest.TestCase):
         )
         self.assertIn("Lot 10-I-3-B | PSD-04-187374 | Rosario, Batangas", result["text"])
         self.assertEqual(result["raw_text"], SAMPLE_TITLE_OCR)
+        self.assertIn("encumbrances", result)
+
+    def test_deep_read_endpoint_accepts_metadata_only_pages(self) -> None:
+        image = np.full((20, 30, 3), 255, dtype=np.uint8)
+        encoded_ok, encoded = cv2.imencode(".jpg", image)
+        self.assertTrue(encoded_ok)
+        request = Request(
+            f"http://127.0.0.1:{self.server.server_port}/deep-read",
+            data=encoded.tobytes(),
+            headers={"Content-Type": "image/jpeg", "Origin": "null"},
+            method="POST",
+        )
+        metadata = "Page No.: 1\nLOT NO: LOT 2639-B-4-B-2-D-3-C-1\nPLAN NO: PSD-04-287291"
+
+        with patch("scan_title._deep_read_image", return_value=metadata):
+            with urlopen(request, timeout=5) as response:
+                result = json.loads(response.read().decode("utf-8"))
+
+        self.assertEqual(result["text"], metadata)
+        self.assertEqual(result["encumbrances"], [])
+
+    def test_deep_read_endpoint_accepts_memorandum_only_pages(self) -> None:
+        image = np.full((20, 30, 3), 255, dtype=np.uint8)
+        encoded_ok, encoded = cv2.imencode(".jpg", image)
+        self.assertTrue(encoded_ok)
+        request = Request(
+            f"http://127.0.0.1:{self.server.server_port}/deep-read",
+            data=encoded.tobytes(),
+            headers={"Content-Type": "image/jpeg", "Origin": "null"},
+            method="POST",
+        )
+        memo = "MEMORANDUM OF ENCUMBRANCES\nEntry No. 7: Right of Way."
+
+        with patch("scan_title._deep_read_image", return_value=memo):
+            with urlopen(request, timeout=5) as response:
+                result = json.loads(response.read().decode("utf-8"))
+
+        self.assertIn("MEMORANDUM OF ENCUMBRANCES", result["text"])
+        self.assertEqual(result["encumbrances"][0]["entry_no"], "7")
 
     def test_deep_read_preflight_is_allowed(self) -> None:
         request = Request(
@@ -756,6 +1163,134 @@ class CorrectionEndpointTests(unittest.TestCase):
 
         with urlopen(request, timeout=5) as response:
             self.assertEqual(response.status, 204)
+
+    def test_ollama_models_endpoint_returns_local_model_catalog(self) -> None:
+        catalog = {"models": [{"name": "qwen2.5vl:3b"}, {"name": "llama3.2-vision:11b"}]}
+        response = Mock()
+        response.__enter__ = Mock(return_value=response)
+        response.__exit__ = Mock(return_value=False)
+        response.read.return_value = json.dumps(catalog).encode("utf-8")
+        request = Request(
+            f"http://127.0.0.1:{self.server.server_port}/ollama/models",
+            headers={"Origin": "null"},
+        )
+
+        with patch("scan_title.urlopen", return_value=response):
+            with urlopen(request, timeout=5) as result:
+                data = json.loads(result.read().decode("utf-8"))
+                self.assertEqual(result.headers.get("Access-Control-Allow-Origin"), "null")
+
+        self.assertTrue(data["connected"])
+        self.assertEqual(data["active_model"], "qwen2.5vl:3b")
+        self.assertEqual(data["models"], ["llama3.2-vision:11b", "qwen2.5vl:3b"])
+
+    def test_deep_read_endpoint_passes_selected_ollama_model(self) -> None:
+        image = np.full((20, 30, 3), 255, dtype=np.uint8)
+        encoded_ok, encoded = cv2.imencode(".jpg", image)
+        self.assertTrue(encoded_ok)
+        request = Request(
+            f"http://127.0.0.1:{self.server.server_port}/deep-read",
+            data=encoded.tobytes(),
+            headers={
+                "Content-Type": "image/jpeg",
+                "Origin": "null",
+                "X-Ollama-Model": "llama3.2-vision:11b",
+            },
+            method="POST",
+        )
+
+        with patch("scan_title._deep_read_image", return_value=SAMPLE_TITLE_OCR) as deep_read:
+            with urlopen(request, timeout=5) as response:
+                self.assertEqual(response.status, 200)
+
+        self.assertEqual(
+            deep_read.call_args.kwargs["model"],
+            "llama3.2-vision:11b",
+        )
+
+    def test_export_ge_dxf_preserves_template_and_writes_ge_plot_entities(self) -> None:
+        payload = {
+            "drawing": {
+                "vertices": [
+                    {"x": 0, "y": 0},
+                    {"x": 10, "y": 0},
+                    {"x": 10, "y": 10},
+                    {"x": 0, "y": 10},
+                ],
+                "labels": [
+                    {"x": 5, "y": 5, "text": "LOT 2639-B-1", "height": 0.4, "isInside": True, "isLotNumber": True},
+                    {"x": 5, "y": 4.2, "text": "AREA = 100 SQ.M.", "height": 0.4, "isInside": True, "isArea": True},
+                    {"x": 5, "y": -3, "text": "LOT 2639-B-2 PSD-04-280248", "height": 0.4, "isAdjoining": True},
+                    {"x": 0, "y": 0, "text": "1", "height": 0.32, "isPoint": True},
+                ],
+                "adjacentSegments": [[{"x": 0, "y": 0}, {"x": 0, "y": -3}]],
+                "roadSegments": [],
+                "centerSegments": [[{"x": 4, "y": 5}, {"x": 6, "y": 5}]],
+            },
+            "legs": [
+                {"cad": "N. 90 deg. 00' E.", "dist": 10},
+                {"cad": "S. 00 deg. 00' E.", "dist": 10},
+                {"cad": "S. 90 deg. 00' W.", "dist": 10},
+                {"cad": "N. 00 deg. 00' W.", "dist": 10},
+            ],
+            "metadata": {
+                "planType": "SUBDIVISION",
+                "claimant": "OWNER TEST",
+                "urbanCode": "RURBAN",
+                "barangay": "SAN JOSE",
+                "municipality": "LIPA CITY",
+                "province": "BATANGAS",
+                "island": "LUZON",
+                "surveyDate": "2026",
+                "geName": "ENGINEER TEST",
+                "prcId": "12345",
+                "prcDate": "2026",
+                "ptrNo": "54321",
+                "ptrDate": "2026",
+                "tin": "987654",
+                "denrRegion": "CALABARZON REGION",
+                "office": "Calamba City",
+            },
+            "tie": None,
+            "lotTitle": "LOT 2639-B-1",
+            "areaLabel": "AREA = 100 SQ.M.",
+            "computedArea": 100,
+            "scale": 200,
+            "includeTechnicalTable": True,
+        }
+        request = Request(
+            f"http://127.0.0.1:{self.server.server_port}/export-ge-dxf",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json", "Origin": "null"},
+            method="POST",
+        )
+
+        with urlopen(request, timeout=10) as response:
+            content = response.read()
+            self.assertEqual(response.headers.get("Content-Type"), "application/dxf")
+            self.assertEqual(response.headers.get("Access-Control-Allow-Origin"), "null")
+
+        doc = ezdxf.read(io.StringIO(content.decode("utf-8")))
+        modelspace = doc.modelspace()
+        insert_names = {entity.dxf.name for entity in modelspace.query("INSERT")}
+        self.assertTrue({"BL-FORM-NEW", "Logo-Pvt-00", "TdHead", "ge-tdesc"} <= insert_names)
+        self.assertEqual(doc.dxfversion, "AC1032")
+        self.assertEqual(doc.header["$AUNITS"], 4)
+        self.assertEqual(doc.header["$LUNITS"], 2)
+        self.assertEqual(doc.layers.get("LOT").dxf.color, 5)
+        self.assertEqual(doc.layers.get("ADJ-LOT").dxf.color, 8)
+        self.assertEqual(doc.layers.get("ADJ-LOT").dxf.linetype.upper(), "HIDDEN")
+        self.assertTrue(any(entity.dxf.layer == "LOT" and entity.closed for entity in modelspace.query("LWPOLYLINE")))
+        self.assertTrue(any(entity.dxf.layer == "ADJ-LOT" and entity.dxf.linetype.upper() == "HIDDEN" for entity in modelspace.query("LINE")))
+        self.assertTrue(any(entity.dxf.layer == "$LOTNO" and entity.dxf.text == "LOT 2639-B-1" for entity in modelspace.query("TEXT")))
+        self.assertTrue(any(entity.dxf.layer == "lot-area" and entity.dxf.text.startswith("AREA") for entity in modelspace.query("TEXT")))
+        self.assertTrue(any(entity.dxf.layer == "Txt-Tab" for entity in modelspace))
+        form = next(entity for entity in modelspace.query("INSERT") if entity.dxf.name == "BL-FORM-NEW")
+        attributes = {attribute.dxf.tag: attribute.dxf.text for attribute in form.attribs}
+        self.assertEqual(attributes["CLAIMANT"], "OWNER TEST")
+        self.assertEqual(attributes["SCALE"], "200")
+        self.assertEqual(attributes["REGION"], "CALABARZON REGION")
+        self.assertEqual(attributes["OFFICE"], "Calamba City")
 
     def test_scan_endpoint_rejects_invalid_crop_header(self) -> None:
         image = np.full((20, 30, 3), 255, dtype=np.uint8)
