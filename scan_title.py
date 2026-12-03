@@ -176,7 +176,7 @@ for _confused_left, _confused_right in _OCR_CONFUSION_PAIRS:
         {_confused_left}
     ) | _OCR_CONFUSION_NEIGHBOURS.get(_confused_right, frozenset())
 _SHORT_TITLE_WORDS = frozenset(
-    {"A", "AN", "AND", "AS", "AT", "BY", "IN", "IS", "NO", "OF", "ON", "THE", "TO"}
+    {"A", "AN", "AND", "AS", "AT", "BY", "IN", "INTO", "IS", "NO", "OF", "ON", "ONTO", "THE", "THEM", "THEN", "TO"}
 )
 _MEASUREMENT_CONFUSABLES = str.maketrans(
     {
@@ -225,11 +225,21 @@ _DIGIT_LETTER_HINTS = {
 }
 _BEARING_PATTERN = re.compile(
     r"(?<![A-Z0-9])"
-    r"(?P<ns>[NS])\.?\s*"
+    r"(?P<ns>NORTH|SOUTH|N|S)\.?\s*"
+    r"(?:"
     r"(?P<deg>[0-9IlOoQqZzSsGgBb]{1,2})\s*(?:°|º|deg(?:rees?)?\.?|d\.?|o\.?)(?![A-Za-z])\s*"
     r"(?:(?P<minutes>[0-9IlOoQqZzSsGgBb]{1,2})\s*(?:['`´‘’′]|min(?:utes?)?\.?)?\s*)?"
     r"(?:(?P<seconds>[0-9IlOoQqZzSsGgBb]{1,2}(?:\.[0-9]+)?)\s*(?:[\"″”]|sec(?:onds?)?\.?)?\s*)?"
-    r"(?P<ew>[EW])\.?(?:[a-z](?![A-Za-z]))?(?![A-Z])",
+    r"|"
+    r"(?P<hdeg>[0-9]{1,2})\s*[-:]\s*(?P<hmin>[0-9]{1,2})(?:\s*[-:]\s*(?P<hsec>[0-9]{1,2}(?:\.[0-9]+)?))?\s*"
+    r"|"
+    r"(?P<sdeg>[0-9]{1,2})\s+(?P<smin>[0-9]{1,2})(?:\s*['`´‘’′])?(?:\s+(?P<ssec>[0-9]{1,2}(?:\.[0-9]+)?)(?:\s*[\"″”])?)?\s+"
+    r")"
+    r"(?P<ew>EAST|WEST|E|W)\.?(?:[a-z](?![A-Za-z]))?(?![A-Z])",
+    re.IGNORECASE,
+)
+_DUE_BEARING_PATTERN = re.compile(
+    r"\bDUE\s+(?P<dir>NORTH|SOUTH|EAST|WEST|N|S|E|W)\b\.?",
     re.IGNORECASE,
 )
 _DISTANCE_PATTERN = re.compile(
@@ -267,9 +277,36 @@ _PHRASE_REPAIRS = (
         "containing an area of",
     ),
     (
-        re.compile(r"\b(?:thenoe|thoace|thcnce|thence)\b", re.IGNORECASE),
+        re.compile(r"\b(?:thenoe|thoace|thcnce|thence|therence|theence|tnence)\b", re.IGNORECASE),
         "thence",
     ),
+    (
+        re.compile(
+            r"\bthe\s+N(?=\s+(?:due\s+)?(?:[NS]\.?\s*\d|NORTH|SOUTH|EAST|WEST))",
+            re.IGNORECASE,
+        ),
+        "thence",
+    ),
+    (
+        re.compile(
+            r"\b(?:thereon|thereto|therein)\b"
+            r"(?=\s+(?:due\s+)?(?:N|S|NORTH|SOUTH|EAST|WEST)\b)",
+            re.IGNORECASE,
+        ),
+        "thence",
+    ),
+    (
+        re.compile(
+            r"\b(?:Read|R0ad|Roacl)\s+(?=(?:Lot|Let|L0t|1ot)\b|\d)",
+            re.IGNORECASE,
+        ),
+        "Road ",
+    ),
+    (
+        re.compile(r"\b(?:Let|L0t|1ot|Lo1)\s+(?=[0-9])", re.IGNORECASE),
+        "Lot ",
+    ),
+    (re.compile(r"([EW])\.{2,}", re.IGNORECASE), r"\1."),
     (re.compile(r"\bth\s*=\s*ce\b", re.IGNORECASE), "thence"),
     (re.compile(r"\bto\s+oint\b", re.IGNORECASE), "to point"),
     (re.compile(r"\b(?:poimts|polnts|po1nts)\b", re.IGNORECASE), "points"),
@@ -365,6 +402,8 @@ _PHRASE_REPAIRS = (
         "point of beginning",
     ),
     (re.compile(r"\bB[t7]?LM\b"), "BLLM"),
+    (re.compile(r"\bB[E8]M(?=\s+NO\.?\s*\d)", re.IGNORECASE), "BBM"),
+    (re.compile(r"\b(LOT\s+)Z(?=\d)", re.IGNORECASE), r"\g<1>2"),
     (
         re.compile(
             r"\b((?:Lot|Blk\.?|Block)\s+[0-9]+)-1-([0-9]+(?:-[A-Z0-9]+)*)",
@@ -602,9 +641,11 @@ def _correct_unknown_word(original: str) -> str:
         return original
 
     upper = original.upper()
-    if upper in _OCR_VALID_WORDS:
+    if upper in _OCR_VALID_WORDS or upper in _SHORT_TITLE_WORDS:
         return original
     if upper.endswith("S") and upper[:-1] in _OCR_VALID_WORDS:
+        return original
+    if original.isalpha() and len(original) <= 5 and original.lower() in _SPELLCHECKER:
         return original
 
     letters = upper.translate(_OCR_CONFUSABLES)
@@ -671,9 +712,12 @@ def _normalize_survey_plan_codes(text: str) -> str:
 
 
 def _normalize_bearing(match: re.Match[str]) -> str:
-    degree_text = _measurement_digits(match.group("deg"))
-    minute_text = _measurement_digits(match.group("minutes") or "00")
-    second_text = _measurement_digits(match.group("seconds") or "00")
+    raw_deg = match.group("deg") or match.group("hdeg") or match.group("sdeg") or ""
+    raw_min = match.group("minutes") or match.group("hmin") or match.group("smin") or "00"
+    raw_sec = match.group("seconds") or match.group("hsec") or match.group("ssec") or "00"
+    degree_text = _measurement_digits(raw_deg)
+    minute_text = _measurement_digits(raw_min)
+    second_text = _measurement_digits(raw_sec)
     try:
         degree_value = int(degree_text)
         minute_value = int(minute_text)
@@ -689,14 +733,31 @@ def _normalize_bearing(match: re.Match[str]) -> str:
     ):
         return match.group()
 
+    ns = "N" if match.group("ns").upper().startswith("N") else "S"
+    ew = "E" if match.group("ew").upper().startswith("E") else "W"
     seconds_whole, separator, seconds_fraction = second_text.partition(".")
     seconds_text = seconds_whole.zfill(2)
     if separator:
         seconds_text += separator + seconds_fraction
     return (
-        f"{match.group('ns').upper()}. {degree_text.zfill(2)} deg. "
-        f"{minute_text.zfill(2)}' {seconds_text}\" {match.group('ew').upper()}."
+        f"{ns}. {degree_text.zfill(2)} deg. "
+        f"{minute_text.zfill(2)}' {seconds_text}\" {ew}."
     )
+
+
+def _normalize_due_bearing(match: re.Match[str]) -> str:
+    direction = match.group("dir").upper()
+    mapping = {
+        "NORTH": "N. 00 deg. 00' 00\" E.",
+        "N": "N. 00 deg. 00' 00\" E.",
+        "SOUTH": "S. 00 deg. 00' 00\" W.",
+        "S": "S. 00 deg. 00' 00\" W.",
+        "EAST": "N. 90 deg. 00' 00\" E.",
+        "E": "N. 90 deg. 00' 00\" E.",
+        "WEST": "S. 90 deg. 00' 00\" W.",
+        "W": "S. 90 deg. 00' 00\" W.",
+    }
+    return mapping.get(direction, match.group())
 
 
 def _normalize_distance(match: re.Match[str]) -> str:
@@ -723,6 +784,16 @@ def _normalize_bearings_and_distances(text: str) -> str:
             "“": '"',
         })
     )
+    # Fix double periods after compass letters (E.. -> E., W.. -> W.)
+    text = re.sub(r"([EW])\.{2,}", r"\1.", text, flags=re.IGNORECASE)
+    # Fix classic OCR upside-down W -> M at the end of a bearing before a distance
+    text = re.sub(
+        r"(\b[NS]\.?\s*\d{1,2}\s*(?:°|º|deg(?:rees?)?\.?|d\.?)\s*\d{1,2}\s*'?(?:\s*\d{1,2}(?:\.\d+)?\s*\"?)?\s+)M\.?(\s+\d)",
+        r"\1W.\2",
+        text,
+        flags=re.IGNORECASE,
+    )
+    text = _DUE_BEARING_PATTERN.sub(_normalize_due_bearing, text)
     text = _BEARING_PATTERN.sub(_normalize_bearing, text)
     text = re.sub(r"([EW]\.)(?=[0-9OoIlSsBb])", r"\1 ", text, flags=re.IGNORECASE)
     return _DISTANCE_PATTERN.sub(_normalize_distance, text)
@@ -928,14 +999,16 @@ _BOUNDING_CLAUSE_START_RE = re.compile(
     re.IGNORECASE,
 )
 _THENCE_LEG_RE = re.compile(
-    r"\b(?:thence|thereafter|next|finally|lastly|then)\s+"
+    r"\b(?:thence|thereafter|next|finally|lastly|then|following)\s+"
     r"(?P<ns>[NS])\.?\s*(?P<deg>\d{1,2})\s*(?:(?:deg(?:rees?)?\.?|d\.?|°|º)\s*)?"
     r"(?:(?P<minutes>\d{1,2}(?:\.\d+)?)\s*(?:['′]|min(?:utes?)?\.?)?\s*)?"
     r"(?:(?P<seconds>\d{1,2}(?:\.\d+)?)\s*(?:[\"″]|sec(?:onds?)?\.?)?\s*)?"
     r"(?P<ew>[EW])\.?\s*,?\s*"
+    r"(?:(?:for\s+)?(?:a\s+)?distance\s+of\s+)?"
     r"(?P<distance>(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*"
     r"(?:meters?|metres?|mts?\.?|mtrs?\.?|m\.?)(?![A-Z])"
-    r"(?:\s+to\s+(?P<target>(?:the\s+)?point(?:\s+of)?\s+(?:beginning|\d+)))?",
+    r"(?:\s*,?\s*more\s+or\s+less\s*,?)?"
+    r"(?:\s+to\s+(?P<target>(?:the\s+)?(?:point|corner|cor\.?|pt\.?)\s*(?:marked\s*)?(?:of\s+)?(?:the\s+)?(?:beginning|[\"'\u201c\u201d]?\s*\d+[\"'\u201c\u201d]?)))?",
     re.IGNORECASE,
 )
 
@@ -1067,6 +1140,40 @@ def _flip_compass(value: str) -> str:
     return {"N": "S", "S": "N", "E": "W", "W": "E"}[value]
 
 
+def _traverse_self_intersects(legs: list[dict[str, object]]) -> bool:
+    if len(legs) < 4:
+        return False
+    x = 0.0
+    y = 0.0
+    pts: list[tuple[float, float]] = [(0.0, 0.0)]
+    for leg in legs[:-1]:
+        azimuth = math.radians(_leg_azimuth(leg))
+        distance = float(leg["distance"])
+        x += distance * math.sin(azimuth)
+        y += distance * math.cos(azimuth)
+        pts.append((x, y))
+    n = len(pts)
+
+    def orient(
+        a: tuple[float, float], b: tuple[float, float], c: tuple[float, float]
+    ) -> float:
+        return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+
+    for i in range(n):
+        a1, a2 = pts[i], pts[(i + 1) % n]
+        for j in range(i + 2, n):
+            if i == 0 and j == n - 1:
+                continue
+            b1, b2 = pts[j], pts[(j + 1) % n]
+            o1, o2 = orient(a1, a2, b1), orient(a1, a2, b2)
+            o3, o4 = orient(b1, b2, a1), orient(b1, b2, a2)
+            if ((o1 > 1e-9 and o2 < -1e-9) or (o1 < -1e-9 and o2 > 1e-9)) and (
+                (o3 > 1e-9 and o4 < -1e-9) or (o3 < -1e-9 and o4 > 1e-9)
+            ):
+                return True
+    return False
+
+
 def _repair_leg_directions(
     legs: list[dict[str, object]],
     stated_area: float | None = None,
@@ -1100,6 +1207,8 @@ def _repair_leg_directions(
         candidate = [dict(leg) for leg in legs]
         for index, field in flip_set:
             candidate[index][field] = _flip_compass(str(candidate[index][field]))
+        if _traverse_self_intersects(candidate):
+            continue
         # Round so numerically identical solutions keep the earliest, smallest
         # flip (the earlier leg is the one trusted when the title is symmetric).
         key = (len(flip_set), round(_traverse_closure(candidate), 2))
@@ -1148,26 +1257,64 @@ def _is_non_plottable_tax_declaration(text: str) -> bool:
 
 
 _ETITLE_LINE_ID_RE = re.compile(
-    r"^\s*(?:LINE\s*)?(?P<start>\d{1,3})\s*[-–]\s*(?P<end>\d{1,3})\s*(?P<body>.*)$",
+    r"^\s*\|?\s*(?:(?:LINE|CORNER|COR\.?|PT\.?)\s*)?"
+    r"(?P<start>\d{1,3})\s*(?:[-–—]|to|\|)\s*(?P<end>\d{1,3})\s*\|?\s*(?P<body>.*)$",
+    re.IGNORECASE,
+)
+_MD_TABLE_SEP_RE = re.compile(r"^\s*\|?(?:\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?\s*$")
+_TABULAR_HEADER_RE = re.compile(
+    r"\b(?:LINES?|CORNERS?|COURSES?|FROM\s*\|?\s*TO)\s*\|?\s*BEARINGS?\s*\|?\s*DISTANCES?(?:\s*\([^)]*\))?",
     re.IGNORECASE,
 )
 
 
 def _join_plan_number_wraps(text: str) -> str:
     return re.sub(
-        r"\b((?:PCS|PSD|CAD|PLS|PSU|FLS))\s*-\s*\r?\n\s*(?=\d)",
+        r"\b((?:PCS|PSD|BSD|CAD|PLS|PSU|FLS))\s*-\s*\r?\n\s*(?=\d)",
         r"\1-",
         text,
         flags=re.IGNORECASE,
     )
 
 
+def _clean_table_line(line: str) -> str:
+    stripped = line.strip()
+    if _MD_TABLE_SEP_RE.match(stripped):
+        return ""
+    # Strip outer Markdown table pipes while preserving internal column pipes
+    if stripped.startswith("|"):
+        stripped = stripped[1:].strip()
+    if stripped.endswith("|"):
+        stripped = stripped[:-1].strip()
+    return stripped
+
+
+def _split_inline_table_rows(block: str) -> str:
+    """Break flattened single-line tables into separate rows before parsing."""
+    text = block
+    text = re.sub(
+        r"(?<!\n)\s+(?=\bTO\s+(?:CORNER|COR\.?|PT\.?)\s*1\b)",
+        "\n",
+        text,
+        flags=re.IGNORECASE,
+    )
+    # Break before inline "1-2 N. 72 deg...", "2-3 S. 17...", "1-2 NW LOT..."
+    text = re.sub(
+        r"[ \t]+(?=(?:LINE\s+)?\d{1,3}\s*[-–—]\s*\d{1,3}\s*\|?\s*(?:NORTH|SOUTH|EAST|WEST|NORTHEAST|NORTHWEST|SOUTHEAST|SOUTHWEST|NE|NW|SE|SW|DUE\s+[NSEW]|[NS]\.?\s*\d))",
+        "\n",
+        text,
+        flags=re.IGNORECASE,
+    )
+    return text
+
+
 def _tabular_rows(block: str) -> list[str]:
     rows: list[str] = []
-    for line in block.splitlines():
-        stripped = line.strip()
+    expanded = _split_inline_table_rows(block)
+    for raw_line in expanded.splitlines():
+        stripped = _clean_table_line(raw_line)
         if not stripped or re.match(
-            r"^(?:LINE\s*\|?\s*(?:BEARING|DIRECTION)|TO\s+CORNER\s+\d+)\b",
+            r"^(?:(?:LINES?|CORNERS?|COURSES?|FROM)\s*\|?\s*(?:TO\s*\|?\s*)?(?:BEARINGS?|DIRECTIONS?)|TO\s+(?:CORNER|COR\.?|PT\.?)\s*\d+|(?:TIE|BLLM|BBM|BEM|MBM|T\.P\.)[^|]*\|?\s*1\b)",
             stripped,
             re.IGNORECASE,
         ):
@@ -1181,7 +1328,7 @@ def _tabular_rows(block: str) -> list[str]:
 
 def _tabular_area_value(text: str) -> float | None:
     match = re.search(
-        r"\bAREA\s*:\s*([^\r\n]+)",
+        r"\bAREA\s*[:=]\s*([^\r\n]+)",
         text,
         re.IGNORECASE,
     )
@@ -1200,23 +1347,35 @@ def _parse_tabular_leg(row: str) -> dict[str, object] | None:
     line_match = _ETITLE_LINE_ID_RE.match(row)
     if not line_match:
         return None
-    body = _normalize_bearings_and_distances(line_match.group("body"))
+    raw_body = line_match.group("body").strip()
+    body = _normalize_bearings_and_distances(raw_body)
     columns = [column.strip() for column in body.split("|") if column.strip()]
     bearing_text = columns[0] if len(columns) >= 2 else body
+
+    # Handle bare cardinal words inside a table cell (e.g. "1-2 | EAST | 20.00")
+    cardinal_cell = re.fullmatch(r"(?:DUE\s+)?(NORTH|SOUTH|EAST|WEST|N|S|E|W)\.?", bearing_text.strip(), re.IGNORECASE)
+    if cardinal_cell:
+        bearing_text = _normalize_due_bearing(
+            re.match(r"(?P<dir>.*)", cardinal_cell.group(1))  # type: ignore[arg-type]
+        )
+
     bearing_match = _BEARING_PATTERN.search(bearing_text)
     ew: str | None = None
     if bearing_match:
-        ns = bearing_match.group("ns").upper()
-        degree = _measurement_digits(bearing_match.group("deg"))
-        minutes = _measurement_digits(bearing_match.group("minutes") or "00")
-        seconds = _measurement_digits(bearing_match.group("seconds") or "00")
-        ew = bearing_match.group("ew").upper()
+        ns = "N" if bearing_match.group("ns").upper().startswith("N") else "S"
+        raw_deg = bearing_match.group("deg") or bearing_match.group("hdeg") or bearing_match.group("sdeg") or "0"
+        raw_min = bearing_match.group("minutes") or bearing_match.group("hmin") or bearing_match.group("smin") or "00"
+        raw_sec = bearing_match.group("seconds") or bearing_match.group("hsec") or bearing_match.group("ssec") or "00"
+        degree = _measurement_digits(raw_deg)
+        minutes = _measurement_digits(raw_min)
+        seconds = _measurement_digits(raw_sec)
+        ew = "E" if bearing_match.group("ew").upper().startswith("E") else "W"
         bearing_end = bearing_match.end()
     else:
         incomplete = re.search(
             r"(?P<ns>[NS])\.?\s*(?P<deg>\d{1,2})\s*"
             r"(?:deg(?:rees?)?\.?|d\.?|°|º)\s*"
-            r"(?P<minutes>\d{1,2})\s*['`´‘’′]?",
+            r"(?P<minutes>\d{1,2})\s*['`´‘’′]?(?:\s*\d{1,2}\s*\"?)?(?:\s+[A-Z]\.?)?",
             bearing_text,
             re.IGNORECASE,
         )
@@ -1266,45 +1425,93 @@ def _infer_tabular_quadrants(
     unknown = [index for index, leg in enumerate(legs) if leg["ew"] is None]
     if not unknown:
         return legs
-    if len(unknown) > 8:
+    if len(unknown) > 6:
         if issues is not None:
             issues.append("The tabular traverse has too many unreadable quadrants to infer safely.")
         return None
-    candidates: list[tuple[float, list[dict[str, object]]]] = []
-    for quadrants in product(("E", "W"), repeat=len(unknown)):
-        candidate = [dict(leg) for leg in legs]
-        for index, quadrant in zip(unknown, quadrants):
-            candidate[index]["ew"] = quadrant
-        closure = _traverse_closure(candidate)
-        candidate_area = _traverse_area(candidate)
-        if closure <= 0.5 and (
-            area is None or (area > 0 and abs(candidate_area - area) / area <= 0.08)
+
+    # Pass 1: Keep scanned N/S, try E/W.
+    # Pass 2: If Pass 1 finds no closing solution, also test all 4 quadrants (N/S + E/W) on the unreadable leg(s).
+    for allow_ns_flip in (False, True):
+        if allow_ns_flip and len(unknown) > 4:
+            break
+        choices = (("N", "E"), ("N", "W"), ("S", "E"), ("S", "W")) if allow_ns_flip else ("E", "W")
+        candidates: list[tuple[float, list[dict[str, object]]]] = []
+        for combo in product(choices, repeat=len(unknown)):
+            candidate = [dict(leg) for leg in legs]
+            for index, choice in zip(unknown, combo):
+                if allow_ns_flip:
+                    candidate[index]["ns"] = choice[0]
+                    candidate[index]["ew"] = choice[1]
+                else:
+                    candidate[index]["ew"] = choice
+            if _traverse_self_intersects(candidate):
+                continue
+            closure = _traverse_closure(candidate)
+            candidate_area = _traverse_area(candidate)
+            if closure <= 0.5 and (
+                area is None or (area > 0 and abs(candidate_area - area) / area <= 0.08)
+            ):
+                candidates.append((closure, candidate))
+        candidates.sort(key=lambda result: result[0])
+        if candidates and not (
+            len(candidates) > 1
+            and abs(candidates[0][0] - candidates[1][0]) < 0.01
+            and candidates[0][1] != candidates[1][1]
         ):
-            candidates.append((closure, candidate))
-    candidates.sort(key=lambda result: result[0])
-    if not candidates or (
-        len(candidates) > 1
-        and abs(candidates[0][0] - candidates[1][0]) < 0.01
-        and candidates[0][1] != candidates[1][1]
+            inferred = candidates[0][1]
+            if issues is not None:
+                for index in unknown:
+                    issues.append(
+                        f"Leg {index + 1} quadrant inferred as {inferred[index]['ns']}/{inferred[index]['ew']} from traverse closure and stated area."
+                    )
+            return inferred
+
+    # Never throw away the entire parcel when a single leg's quadrant couldn't be proven:
+    # default unknown E/W to W and flag it for manual review in the Boundary Legs table.
+    fallback = [dict(leg) for leg in legs]
+    for index in unknown:
+        fallback[index]["ew"] = "W"
+        if issues is not None:
+            issues.append(
+                f"Leg {index + 1} had an unreadable E/W quadrant; defaulted to W for review."
+            )
+    return fallback
+
+
+def _strip_leaked_tie_leg(
+    legs: list[dict[str, object]],
+    issues: list[str] | None = None,
+) -> list[dict[str, object]]:
+    """Drop Leg 1 if it is a leaked tie line and the remaining legs already close."""
+    if len(legs) < 4 or any(leg.get("ew") is None for leg in legs):
+        return legs
+    full_err = _traverse_closure(legs)
+    tail = legs[1:]
+    tail_err = _traverse_closure(tail)
+    tail_perim = sum(float(leg["distance"]) for leg in tail)
+    tail_tol = max(0.75, tail_perim * 0.015)
+    first_dist = float(legs[0]["distance"])
+    if (
+        tail_err <= tail_tol
+        and full_err > max(5.0, first_dist * 0.4)
+        and full_err > tail_err * 5.0
     ):
         if issues is not None:
             issues.append(
-                "The tabular traverse has no unique solution consistent with its closure and stated area."
+                f"Removed a leaked tie line ({legs[0]['ns']}. {int(legs[0]['deg']):02d} deg. "
+                f"{str(legs[0]['minutes']).zfill(2)}' {legs[0]['ew']}., {first_dist:.2f} m.) "
+                f"from Leg 1 because the remaining {len(tail)} legs form a closed parcel "
+                f"(closure {tail_err:.3f} m)."
             )
-        return None
-    inferred = candidates[0][1]
-    if issues is not None:
-        for index in unknown:
-            issues.append(
-                f"Leg {index + 1} quadrant inferred as {inferred[index]['ew']} from traverse closure and stated area."
-            )
-    return inferred
+        return tail
+    return legs
 
 
 def _convert_tabular_etitle(
     text: str, issues: list[str] | None = None
 ) -> str | None:
-    """Convert LRA eTitle tables into the canonical prose consumed by the plotter."""
+    """Convert tabular Philippine land titles (LRA eTitles, GE tables, Markdown tables) into canonical prose."""
     normalized = _join_plan_number_wraps(text)
     normalized = normalized.translate(
         str.maketrans({"`": "'", "´": "'", "‘": "'", "’": "'", "′": "'"})
@@ -1315,27 +1522,49 @@ def _convert_tabular_etitle(
         maxsplit=1,
         flags=re.IGNORECASE,
     )[0]
-    if not re.search(
-        r"\b(?:BOUNDARIES\s*:|LINE\s*\|?\s*BEARING\b|TIE\s+POINT\s*:|TO\s+CORNER\s+1)",
-        mother_text,
-        re.IGNORECASE,
-    ):
+
+    # Locate bearing table: either after a table header OR anywhere in mother_text if >= 3 line-ID rows exist
+    line_header = _TABULAR_HEADER_RE.search(mother_text)
+    if line_header:
+        table_tail = re.split(
+            r"\bAREA\s*[:=]|\bMEMORANDUM\s+OF\s+ENCUMBRANCES\b",
+            mother_text[line_header.end() :],
+            maxsplit=1,
+            flags=re.IGNORECASE,
+        )[0]
+        leg_rows = _tabular_rows(table_tail)
+    else:
+        leg_rows = _tabular_rows(mother_text)
+
+    parsed_legs: list[dict[str, object]] = []
+    for row in leg_rows:
+        row_id = _ETITLE_LINE_ID_RE.match(row)
+        if row_id:
+            start_pt = int(row_id.group("start"))
+            end_pt = int(row_id.group("end"))
+            if start_pt == 0 or start_pt == end_pt or (not parsed_legs and end_pt == 1):
+                continue
+        leg = _parse_tabular_leg(row)
+        if leg is not None:
+            parsed_legs.append(leg)
+    # CRITICAL: Never return a header-only stub with < 3 legs; let prose/stream parser handle raw text!
+    if len(parsed_legs) < 3:
         return None
 
     lot_match = re.search(
-        r"\bLOT\s+NO\.?\s*[:=]\s*(?:LOT\s+)?(?P<lot>[A-Z0-9-]+)",
+        r"\bLOT\s+(?:NO\.?\s*[:=]\s*(?:LOT\s+)?)?(?!NO\b)(?P<lot>[A-Z0-9][A-Z0-9-]*(?:\s*,\s*(?:Block|Blk\.?)\s+[A-Z0-9-]+)?)",
         mother_text,
         re.IGNORECASE,
     )
     plan_match = re.search(
-        r"\bPLAN\s+NO\.?\s*[:=]\s*(?P<plan>(?:(?:\(LRA\)|LRA)\s*)?"
-        r"(?:PCS|PSD|CAD|PLS|PSU|FLS)\s*-\s*\d+(?:\s*-\s*\d+)?)",
+        r"\b(?:PLAN\s+NO\.?\s*[:=]\s*)?(?P<plan>(?:(?:\(LRA\)|LRA)\s*)?"
+        r"(?:PCS|PSD|BSD|CAD|PLS|PSU|FLS)\s*-\s*\d+(?:\s*-\s*\d+)?)",
         mother_text,
         re.IGNORECASE,
     )
     location_match = re.search(
         r"\bLOCATION\s*:\s*(?P<location>.*?)(?=\r?\n\s*(?:TCT\s+NO|LOT\s+NO|"
-        r"PLAN\s+NO|AREA\s*:|BOUNDARIES\s*:|TIE\s+POINT\s*:)|$)",
+        r"PLAN\s+NO|AREA\s*[:=]|BOUNDARIES\s*:|TIE\s+POINT\s*:)|$)",
         mother_text,
         re.IGNORECASE | re.DOTALL,
     )
@@ -1362,7 +1591,7 @@ def _convert_tabular_etitle(
     sections = [" | ".join(header_parts)] if header_parts else []
     boundaries_match = re.search(
         r"\bBOUNDARIES\s*:\s*(.*?)(?=\bTIE\s+POINT\s*:|"
-        r"\bLINE\s*\|?\s*BEARING\b|\bAREA\s*:|"
+        r"\b(?:LINES?|CORNERS?|FROM\s*\|?\s*TO)\s*\|?\s*BEARINGS?\b|\bAREA\s*[:=]|"
         r"\bMEMORANDUM\s+OF\s+ENCUMBRANCES\b|$)",
         mother_text,
         re.IGNORECASE | re.DOTALL,
@@ -1386,11 +1615,7 @@ def _convert_tabular_etitle(
                 if not direction_match:
                     continue
                 direction, adjoining = direction_match.groups()
-            compass = re.sub(
-                r"[\s-]+",
-                "",
-                direction.upper(),
-            )
+            compass = re.sub(r"[\s-]+", "", direction.upper())
             compass = {
                 "NORTHWEST": "NW",
                 "NORTHEAST": "NE",
@@ -1414,69 +1639,68 @@ def _convert_tabular_etitle(
 
     tie_match = re.search(
         r"\bTIE\s+POINT\s*:\s*(.*?)(?=\bBOUNDARIES\s*:|"
-        r"\bLINE\s*\|?\s*BEARING\b|\bAREA\s*:|$)",
+        r"\b(?:LINES?|CORNERS?|FROM\s*\|?\s*TO)\s*\|?\s*BEARINGS?\b|\bAREA\s*[:=]|$)",
         mother_text,
         re.IGNORECASE | re.DOTALL,
     )
     tie_text = tie_match.group(1) if tie_match else ""
-    tie_target = re.search(r"\bTO\s+CORNER\s+1\b", mother_text, re.IGNORECASE)
-    if not tie_match and tie_target:
-        target_line = mother_text[tie_target.start() :].splitlines()[0]
-        if not _BEARING_PATTERN.search(target_line):
-            following = mother_text[tie_target.end() :].splitlines()
-            if following and not re.match(
-                r"\s*LINE\s*(?:\||BEARING)|\s*AREA\s*:",
-                following[0],
+    tie_target = re.search(
+        r"(?:\bTO\s+CORNER\s+1\b|\b(?:TIE|BLLM|BBM|T\.P\.)[^\r\n|]{0,25}(?:[-–]|\|)\s*1\b)",
+        mother_text,
+        re.IGNORECASE,
+    )
+    target_line = ""
+    if tie_target:
+        split_after_tie = _split_inline_table_rows(mother_text[tie_target.start() :])
+        target_lines = [_clean_table_line(l) for l in split_after_tie.splitlines()]
+        target_line = target_lines[0] if target_lines else ""
+        if not _BEARING_PATTERN.search(_normalize_bearings_and_distances(target_line)) and len(target_lines) > 1:
+            if target_lines[1] and not re.match(
+                r"^(?:LINES?\s*(?:\||BEARING)|AREA\s*[:=])",
+                target_lines[1],
                 re.IGNORECASE,
             ):
-                target_line += " " + following[0]
-        tie_text = target_line
+                target_line += " " + target_lines[1]
     if tie_match or tie_target:
         tie_flat = re.sub(r"\s+", " ", tie_text).strip(" ,;.")
-        tie_bearing = _BEARING_PATTERN.search(tie_flat)
-        tie_distance = _DISTANCE_PATTERN.search(
-            _normalize_bearings_and_distances(tie_flat)
-        )
+        measure_source = f"{tie_flat} {target_line}".strip() if target_line else tie_flat
+        measure_norm = _normalize_bearings_and_distances(measure_source)
+        tie_bearing = _BEARING_PATTERN.search(measure_norm)
+        tie_distance = _DISTANCE_PATTERN.search(measure_norm)
+        if not tie_distance and tie_bearing:
+            after_b = measure_norm[tie_bearing.end() :]
+            num_m = re.search(r"(?<![\w.])(\d+(?:\.\d+)?)\b", after_b)
+            if num_m:
+                tie_distance_str = f"{num_m.group(1)} m."
+            else:
+                tie_distance_str = ""
+        else:
+            tie_distance_str = _normalize_distance(tie_distance) if tie_distance else ""
+
         monument = re.sub(
             r",?\s*TO\s+CORNER\s+1\b.*$",
             "",
             tie_flat,
             flags=re.IGNORECASE,
         ).strip(" ,;.")
-        if tie_bearing and tie_distance:
+        if not monument and target_line:
+            mon_match = re.match(r"^(BLLM[^|]*|BBM[^|]*|MBM[^|]*)", target_line, re.IGNORECASE)
+            if mon_match:
+                monument = mon_match.group(1).strip(" ,;.-")
+        if tie_bearing and tie_distance_str:
             bearing = _normalize_bearing(tie_bearing)
-            distance = _normalize_distance(tie_distance)
             sections.append(
                 f'Beginning at a point marked "1" on plan, being {bearing}, '
-                f"{distance} from {monument};"
+                f"{tie_distance_str} from {monument or 'BLLM / MONUMENT'};"
             )
-        else:
-            sections.append(
-                f'Beginning at a point marked "1" on plan, being from {monument};'
-                if monument
-                else 'Beginning at a point marked "1" on plan;'
-            )
+        elif monument:
+            sections.append(f'Beginning at a point marked "1" on plan, being from {monument};')
 
-    line_header = re.search(
-        r"\bLINE\s*\|?\s*BEARING\s*\|?\s*DISTANCE\b(.*?)(?=\bAREA\s*:|"
-        r"\bMEMORANDUM\s+OF\s+ENCUMBRANCES\b|$)",
-        mother_text,
-        re.IGNORECASE | re.DOTALL,
-    )
-    leg_rows = _tabular_rows(line_header.group(1)) if line_header else []
-    parsed_legs = [
-        leg
-        for row in leg_rows
-        if (leg := _parse_tabular_leg(row)) is not None
-    ]
-    if len(parsed_legs) < 3:
-        return "\n".join(sections) if sections else None
     area = _tabular_area_value(mother_text)
     parsed_legs = _infer_tabular_quadrants(parsed_legs, area, issues)
-    if parsed_legs is None:
+    if parsed_legs is None or any(leg["ew"] is None for leg in parsed_legs):
         return None
-    if any(leg["ew"] is None for leg in parsed_legs):
-        return None
+    parsed_legs = _strip_leaked_tie_leg(parsed_legs, issues)
     parsed_legs = _repair_leg_directions(parsed_legs, area)
     for leg in parsed_legs:
         target = int(str(leg["target"]))
@@ -1488,7 +1712,7 @@ def _convert_tabular_etitle(
         )
 
     area_match = re.search(
-        r"\bAREA\s*:\s*(?P<area>.*?)(?=\r?\n\s*(?:MEMORANDUM|TCT\s+NO|LOT\s+NO)|$)",
+        r"\bAREA\s*[:=]\s*(?P<area>.*?)(?=\r?\n\s*(?:MEMORANDUM|TCT\s+NO|LOT\s+NO)|$)",
         mother_text,
         re.IGNORECASE | re.DOTALL,
     )
@@ -1545,8 +1769,8 @@ def summarize_title_for_plotting(
         (
             match
             for match in re.finditer(
-                r"\b(?:(?:LRA)\s*)?(?:PCS|PSD|CAD|PLS|PSU|FLS)"
-                r"(?:\s*-\s*|\s+)?\d{1,4}(?:\s*-\s*|\s+)\d{2,6}\b",
+                r"\b(?:(?:LRA)\s*)?(?:PCS|PSD|BSD|CAD|PLS|PSU|FLS)"
+                r"(?:\s*-\s*|\s+)\d{1,6}(?:(?:\s*-\s*|\s+)\d{2,6})?\b",
                 flat,
                 re.IGNORECASE,
             )
@@ -1604,23 +1828,24 @@ def summarize_title_for_plotting(
         )
         clause = flat[start.end() : end].lstrip(" ,;:")
         clause = re.split(
-            r"\b(?:beginning|commencing|starting|thence|containing)\b",
+            r"\b(?:beginning|commencing|starting|thence|containing|is\s+registered|it\s+is\s+further\s+certified|this\s+certificate)\b",
             clause,
             maxsplit=1,
             flags=re.IGNORECASE,
         )[0].strip(" ,;.:")
 
-        line_match = re.match(
-            r"along\s+(?:the\s+)?(?:lines?|points?)\s+"
-            r"(?P<lines>[0-9,\s-]+?)\s+by\b",
-            clause,
-            re.IGNORECASE,
-        )
         by_match = re.search(r"\bby\b", clause, re.IGNORECASE)
         if not by_match:
             continue
+        before_by = clause[: by_match.start()]
+        line_match = re.search(
+            r"\balong\s+(?:the\s+)?(?:lines?|points?)\s+"
+            r"(?P<lines>[0-9,\s-]+?)\s*$",
+            before_by,
+            re.IGNORECASE,
+        )
         line_spec = re.sub(r"\s+", " ", line_match.group("lines")).strip() if line_match else ""
-        adjoining = clause[by_match.end() :].strip(" ,;.:")
+        adjoining = re.sub(r"-{2,}", "-", clause[by_match.end() :].strip(" ,;.:"))
         if not adjoining:
             continue
         compass = start.group("compass").upper()
@@ -1659,8 +1884,6 @@ def summarize_title_for_plotting(
 
     legs = list(_THENCE_LEG_RE.finditer(flat))
     if not legs:
-        if lot_match and plan_match and sections:
-            return sections[0]
         return primary
 
     # A traverse ends where it returns to the point of beginning. Anything that
@@ -1729,6 +1952,7 @@ def summarize_title_for_plotting(
         for leg in legs
     ]
     parsed_legs = _dedupe_legs(parsed_legs)
+    parsed_legs = _strip_leaked_tie_leg(parsed_legs, issues)
     parsed_legs = _repair_leg_directions(parsed_legs, stated_area)
     if issues is not None:
         issues.extend(_traverse_integrity_issues(parsed_legs))
@@ -1947,12 +2171,12 @@ def summarize_title_with_issues(raw_text: str) -> tuple[str, list[str]]:
     issues: list[str] = []
     text = summarize_title_for_plotting(raw_text, issues)
     if not re.search(
-        r"\b(?:thence|line\s*\|?\s*bearing|boundaries\s*:)\b",
-        raw_text,
+        r"\b(?:thence|thereon|lines?\s*\|?\s*bearings?|boundaries\s*:)\b",
+        f"{raw_text}\n{text}",
         re.IGNORECASE,
     ):
         text = correct_title_ocr_text(raw_text).strip()
-    return text, issues
+    return text, list(dict.fromkeys(issues))
 
 
 def _call_ollama_vision(
@@ -2031,20 +2255,21 @@ def _deep_read_image(image: np.ndarray, model: str = VISION_MODEL) -> str:
         return base64.b64encode(encoded_image.tobytes()).decode("ascii")
 
     prompt = (
-        "Transcribe this single page of a Philippine land title accurately. It may "
-        "be Page 1 metadata (TCT No., LOT NO., PLAN NO., LOCATION, AREA), a "
-        "technical-description page with a BOUNDARIES table (LINE, DIRECTION, "
-        "ADJOINING LOT(S)) and a LINE / BEARING / DISTANCE table, or a "
-        "MEMORANDUM OF ENCUMBRANCES page with Entry No. rows. Include TIE POINT "
-        "and TO CORNER 1 details when visible, every bearing, distance, line and "
-        "point number, adjoining reference, entry number, date, and cancellation. "
-        "Preserve the printed wording and numbers. Do not infer uncertain values "
-        "and mark unreadable text [illegible]. Ignore vertical serial barcodes, "
-        "QR codes, and desk/background content. Omit decorative dot leaders, "
-        "blank lines, borders, and repeated punctuation. Return only the page "
-        "transcription without reproducing form decoration. Return plain text "
-        "only — do not use Markdown formatting such as **bold**, *italics*, "
-        "# headings, or code fences."
+        "Transcribe this single page of a Philippine land title or survey plan "
+        "accurately as plain text. It may be a classic Judicial Form TCT/OCT "
+        "narrative (Bounded on the..., Beginning at..., thence...), a modern LRA "
+        "eTitle (Page 1 metadata with TCT No., LOT NO., PLAN NO., LOCATION; or "
+        "Page 2 with BOUNDARIES and LINE/BEARING/DISTANCE tables), a Free Patent, "
+        "Homestead Patent, CLOA, Condominium Certificate of Title, GE Technical "
+        "Description table, or a MEMORANDUM OF ENCUMBRANCES page. Preserve every "
+        "bearing (including DUE NORTH/SOUTH/EAST/WEST), distance, tie point, "
+        "TO CORNER 1 row, line and point number, adjoining lot/plan reference, "
+        "area, and Entry No. exactly as printed. Keep each table row on its own "
+        "single line separated by spaces (do NOT use Markdown tables, pipes |, "
+        "**bold**, *italics*, # headings, or code fences). Do not infer uncertain "
+        "values; mark unreadable text [illegible]. Ignore vertical serial barcodes, "
+        "QR codes, stamps, and desk/background content. Omit dot leaders and blank "
+        "form borders."
     )
     default_options: dict[str, object] = {
         "temperature": 0.1,
@@ -2155,8 +2380,10 @@ def _dxf_point(value: object) -> tuple[float, float]:
     return point
 
 
-def export_ge_dxf(payload: dict[str, object]) -> bytes:
-    """Clone the supplied C-1A template and replace its sample lot geometry."""
+def _build_ge_dxf_document(
+    payload: dict[str, object],
+) -> tuple[object, int, tuple[float, float]]:
+    """Populate the official template_lmb.dxf with the parcel, table, and attributes."""
     drawing = payload.get("drawing")
     metadata = payload.get("metadata")
     if not isinstance(drawing, dict) or not isinstance(metadata, dict):
@@ -2361,16 +2588,24 @@ def export_ge_dxf(payload: dict[str, object]) -> bytes:
 
     # Keep the sheet title block centered on the same origin as the parcel.
     bx, by = center_x, center_y
+    title_no = str(payload.get("titleNo") or metadata.get("titleNo") or "").strip()
+    area_clean = str(area_label or f"{computed_area:.2f} SQ.M.").strip()
     attrs = {
         "TITLE": str(metadata.get("planType") or "SUBDIVISION"),
-        "SUBJECT": lot_title,
+        "SUBJECT": f"{lot_title}, {plan_ref}".strip(", "),
+        "LOT_NO": lot_title,
+        "LOTNO": lot_title,
+        "CAD_NO": plan_ref,
+        "PLAN_NO": plan_ref,
+        "TCT_NO": title_no,
+        "TCT": title_no,
         "CLAIMANT": str(metadata.get("claimant") or ""),
         "RURBAN": str(metadata.get("urbanCode") or "RURBAN"),
         "BARANGAY": str(metadata.get("barangay") or ""),
         "MUNICIPALITY": str(metadata.get("municipality") or ""),
         "PROVINCE": str(metadata.get("province") or ""),
         "ISLAND": str(metadata.get("island") or "LUZON"),
-        "AREA": str(area_label or f"{computed_area:.2f} SQ.M."),
+        "AREA": area_clean,
         "ZONE": str(metadata.get("zone") or ""),
         "BEARING": str(metadata.get("bearing") or "TRUE"),
         "SCALE": str(scale_denominator),
@@ -2519,12 +2754,368 @@ def export_ge_dxf(payload: dict[str, object]) -> bytes:
         2,
     )
 
+    return doc, scale_denominator, (bx, by)
+
+
+def export_ge_dxf(payload: dict[str, object]) -> bytes:
+    """Clone the supplied C-1A template and replace its sample lot geometry."""
+    doc, _, _ = _build_ge_dxf_document(payload)
     output = io.StringIO()
     try:
         doc.write(output)
     except (OSError, ezdxf.DXFError) as exc:
         raise RuntimeError(f"Could not write GE LMB DXF: {exc}") from exc
     return output.getvalue().encode("utf-8")
+
+
+def _clean_dxf_mtext(raw: str) -> str:
+    text = str(raw or "")
+    text = text.replace("\\P", "\n").replace("\\p", "\n")
+    text = re.sub(r"\\[A-Za-z][^;\\{}]*;", "", text)
+    text = re.sub(r"[{}]", "", text)
+    text = text.replace("\\~", " ").replace("\\\\", "\\")
+    return text
+
+
+def _text_align_code(halign: int, valign: int) -> str:
+    if halign == 4 and valign == 0:
+        return "MC"
+    h_map = {0: "L", 1: "C", 2: "R", 3: "L", 4: "C", 5: "C"}
+    v_map = {0: "B", 1: "B", 2: "M", 3: "T"}
+    return v_map.get(valign, "B") + h_map.get(halign, "L")
+
+
+def _xy(value: object) -> tuple[float, float] | None:
+    if value is None:
+        return None
+    if hasattr(value, "x") and hasattr(value, "y"):
+        return float(value.x), float(value.y)
+    if isinstance(value, (list, tuple)) and len(value) >= 2:
+        return float(value[0]), float(value[1])
+    return None
+
+
+def extract_ge_sheet_geometry(payload: dict[str, object]) -> dict[str, object]:
+    """Explode the populated official template_lmb.dxf into exact preview/SCR vector entities."""
+    doc, scale_denominator, (cx, cy) = _build_ge_dxf_document(payload)
+    scale = scale_denominator / 1000.0
+
+    layer_info: dict[str, tuple[str, int, bool, str]] = {}
+    for layer in doc.layers:
+        lname = str(layer.dxf.name)
+        raw_color_val = layer.dxf.get("color", 7)
+        raw_color = 7 if raw_color_val is None else int(raw_color_val)
+        flags = int(layer.dxf.get("flags", 0) or 0)
+        visible = raw_color >= 0 and not (flags & 1)
+        aci = abs(raw_color) if raw_color != 0 else 7
+        ltype = str(layer.dxf.get("linetype", "CONTINUOUS") or "CONTINUOUS").upper()
+        layer_info[lname.casefold()] = (lname, aci, visible, ltype)
+
+    entities: list[dict[str, object]] = []
+    used_layers: dict[str, int] = {}
+
+    def resolve_style(entity: object, parent_color: int, parent_layer: str) -> tuple[str, int, bool, bool]:
+        dxf = entity.dxf
+        raw_layer = str(dxf.get("layer", "0") or "0")
+        lname = parent_layer if raw_layer == "0" and parent_layer else raw_layer
+        canon_name, layer_aci, visible, layer_lt = layer_info.get(
+            lname.casefold(), (lname, 7, True, "CONTINUOUS")
+        )
+        raw_color_val = dxf.get("color", 256)
+        raw_color = 256 if raw_color_val is None else int(raw_color_val)
+        if raw_color == 256:
+            color = layer_aci
+        elif raw_color == 0:
+            color = parent_color
+        else:
+            color = abs(raw_color)
+        raw_lt = str(dxf.get("linetype", "BYLAYER") or "BYLAYER").upper()
+        eff_lt = layer_lt if raw_lt in {"BYLAYER", "BYBLOCK"} else raw_lt
+        dashed = any(tok in eff_lt for tok in ("HIDDEN", "DASH", "DOT", "PHANTOM", "CENTER"))
+        return canon_name, color, visible, dashed
+
+    def record_layer(lname: str, color: int) -> None:
+        if lname not in used_layers:
+            _, layer_aci, _, _ = layer_info.get(lname.casefold(), (lname, color, True, "CONTINUOUS"))
+            used_layers[lname] = layer_aci
+
+    def emit_text_like(entity: object, parent_color: int, parent_layer: str) -> None:
+        dxf = entity.dxf
+        if entity.dxftype() == "ATTRIB":
+            if getattr(entity, "is_invisible", False) or (int(dxf.get("flags", 0) or 0) & 1):
+                return
+        raw_text = str(dxf.get("text", "") or "").strip()
+        if not raw_text:
+            return
+        lname, color, visible, _ = resolve_style(entity, parent_color, parent_layer)
+        if not visible:
+            return
+        halign = int(dxf.get("halign", 0) or 0)
+        valign = int(dxf.get("valign", 0) or 0)
+        ins = _xy(dxf.get("insert", None))
+        aln = _xy(dxf.get("align_point", None))
+        if (halign != 0 or valign != 0) and aln is not None:
+            pos = aln if (abs(aln[0]) > 1e-9 or abs(aln[1]) > 1e-9 or ins is None) else ins
+        else:
+            pos = ins
+        if pos is None:
+            return
+        height = float(dxf.get("height", 2.0 * scale) or (2.0 * scale))
+        if not math.isfinite(height) or height <= 0:
+            return
+        rotation = float(dxf.get("rotation", 0.0) or 0.0)
+        record_layer(lname, color)
+        entities.append(
+            {
+                "type": "TEXT",
+                "x": round(pos[0], 4),
+                "y": round(pos[1], 4),
+                "text": raw_text,
+                "height": round(height, 4),
+                "angle": round(rotation, 2),
+                "align": _text_align_code(halign, valign),
+                "layer": lname,
+                "color": color,
+            }
+        )
+
+    def emit_entity(entity: object, parent_color: int = 7, parent_layer: str = "", depth: int = 0) -> None:
+        if depth > 8:
+            return
+        etype = entity.dxftype()
+        if etype == "ATTDEF":
+            return
+        if etype == "INSERT":
+            lname, color, visible, _ = resolve_style(entity, parent_color, parent_layer)
+            if not visible:
+                return
+            for attrib in getattr(entity, "attribs", ()):
+                try:
+                    emit_text_like(attrib, color, lname)
+                except Exception:
+                    continue
+            try:
+                sub_entities = list(entity.virtual_entities())
+            except Exception:
+                sub_entities = []
+            for sub in sub_entities:
+                try:
+                    emit_entity(sub, color, lname, depth + 1)
+                except Exception:
+                    continue
+            return
+
+        if etype in {"TEXT", "ATTRIB"}:
+            emit_text_like(entity, parent_color, parent_layer)
+            return
+
+        lname, color, visible, dashed = resolve_style(entity, parent_color, parent_layer)
+        if not visible:
+            return
+
+        if etype == "MTEXT":
+            plain = ""
+            if callable(getattr(entity, "plain_text", None)):
+                try:
+                    plain = str(entity.plain_text() or "")
+                except Exception:
+                    plain = ""
+            if not plain:
+                plain = _clean_dxf_mtext(getattr(entity, "text", "") or entity.dxf.get("text", ""))
+            lines = [ln.strip() for ln in plain.splitlines() if ln.strip()]
+            if not lines:
+                return
+            ins = _xy(entity.dxf.get("insert", None))
+            if ins is None:
+                return
+            height = float(entity.dxf.get("char_height", 2.0 * scale) or (2.0 * scale))
+            if not math.isfinite(height) or height <= 0:
+                return
+            rotation = (
+                float(entity.get_rotation())
+                if callable(getattr(entity, "get_rotation", None))
+                else float(entity.dxf.get("rotation", 0.0) or 0.0)
+            )
+            ap = int(entity.dxf.get("attachment_point", 1) or 1)
+            ap_map = {
+                1: "TL", 2: "TC", 3: "TR",
+                4: "ML", 5: "MC", 6: "MR",
+                7: "BL", 8: "BC", 9: "BR",
+            }
+            align = ap_map.get(ap, "TL")
+            rad = math.radians(rotation)
+            down_x, down_y = math.sin(rad), -math.cos(rad)
+            step = height * 1.45
+            record_layer(lname, color)
+            for idx, ln in enumerate(lines):
+                offset_mult = (
+                    idx if align.startswith("T")
+                    else idx - (len(lines) - 1) / 2.0 if align.startswith("M")
+                    else idx - (len(lines) - 1)
+                )
+                entities.append(
+                    {
+                        "type": "TEXT",
+                        "x": round(ins[0] + down_x * step * offset_mult, 4),
+                        "y": round(ins[1] + down_y * step * offset_mult, 4),
+                        "text": ln,
+                        "height": round(height, 4),
+                        "angle": round(rotation, 2),
+                        "align": align,
+                        "layer": lname,
+                        "color": color,
+                    }
+                )
+            return
+
+        if etype == "LINE":
+            s_pt, e_pt = _xy(entity.dxf.start), _xy(entity.dxf.end)
+            if s_pt is None or e_pt is None:
+                return
+            record_layer(lname, color)
+            entities.append(
+                {
+                    "type": "LINE",
+                    "a": {"x": round(s_pt[0], 4), "y": round(s_pt[1], 4)},
+                    "b": {"x": round(e_pt[0], 4), "y": round(e_pt[1], 4)},
+                    "layer": lname,
+                    "color": color,
+                    "dashed": dashed,
+                }
+            )
+            return
+
+        if etype == "CIRCLE":
+            c_pt = _xy(entity.dxf.center)
+            r = float(entity.dxf.radius)
+            if c_pt is not None and r > 0 and math.isfinite(r):
+                record_layer(lname, color)
+                entities.append(
+                    {
+                        "type": "CIRCLE",
+                        "x": round(c_pt[0], 4),
+                        "y": round(c_pt[1], 4),
+                        "radius": round(r, 4),
+                        "layer": lname,
+                        "color": color,
+                    }
+                )
+            return
+
+        if etype == "ARC":
+            c_pt = _xy(entity.dxf.center)
+            r = float(entity.dxf.radius)
+            if c_pt is not None and r > 0 and math.isfinite(r):
+                record_layer(lname, color)
+                entities.append(
+                    {
+                        "type": "ARC",
+                        "x": round(c_pt[0], 4),
+                        "y": round(c_pt[1], 4),
+                        "radius": round(r, 4),
+                        "startAngle": round(float(entity.dxf.start_angle), 3),
+                        "endAngle": round(float(entity.dxf.end_angle), 3),
+                        "layer": lname,
+                        "color": color,
+                    }
+                )
+            return
+
+        if etype in {"LWPOLYLINE", "POLYLINE"}:
+            if callable(getattr(entity, "virtual_entities", None)):
+                try:
+                    segs = list(entity.virtual_entities())
+                    if segs:
+                        for seg in segs:
+                            emit_entity(seg, color, lname, depth + 1)
+                        return
+                except Exception:
+                    pass
+            pts_raw = (
+                list(entity.get_points("xy"))
+                if etype == "LWPOLYLINE" and callable(getattr(entity, "get_points", None))
+                else [(float(p[0]), float(p[1])) for p in entity.points()]
+                if callable(getattr(entity, "points", None))
+                else []
+            )
+            if len(pts_raw) >= 2:
+                record_layer(lname, color)
+                entities.append(
+                    {
+                        "type": "POLYLINE",
+                        "points": [{"x": round(float(p[0]), 4), "y": round(float(p[1]), 4)} for p in pts_raw],
+                        "closed": bool(getattr(entity, "closed", False) or getattr(entity, "is_closed", False)),
+                        "layer": lname,
+                        "color": color,
+                    }
+                )
+            return
+
+        if etype in {"SOLID", "TRACE", "3DFACE"}:
+            dxf = entity.dxf
+            v0 = _xy(dxf.get("vtx0", None))
+            v1 = _xy(dxf.get("vtx1", None))
+            v2 = _xy(dxf.get("vtx2", None))
+            v3 = _xy(dxf.get("vtx3", None)) or v2
+            if v0 is not None and v1 is not None and v2 is not None and v3 is not None:
+                # DXF SOLID/TRACE stores vertices in bow-tie order -> convert to perimeter order
+                ordered = [v0, v1, v3, v2] if etype in {"SOLID", "TRACE"} else [v0, v1, v2, v3]
+                record_layer(lname, color)
+                entities.append(
+                    {
+                        "type": "SOLID",
+                        "points": [{"x": round(v[0], 4), "y": round(v[1], 4)} for v in ordered],
+                        "layer": lname,
+                        "color": color,
+                    }
+                )
+            return
+
+        if etype in {"SPLINE", "ELLIPSE"} and callable(getattr(entity, "flattening", None)):
+            try:
+                pts = list(entity.flattening(max(0.05, scale * 0.4)))
+                if len(pts) >= 2:
+                    record_layer(lname, color)
+                    entities.append(
+                        {
+                            "type": "POLYLINE",
+                            "points": [{"x": round(float(p.x), 4), "y": round(float(p.y), 4)} for p in pts],
+                            "closed": etype == "ELLIPSE" and abs(float(entity.dxf.get("end_param", 0)) - float(entity.dxf.get("start_param", 0)) - 2 * math.pi) < 1e-3,
+                            "layer": lname,
+                            "color": color,
+                        }
+                    )
+            except Exception:
+                pass
+            return
+
+        if etype == "HATCH" and getattr(entity, "paths", None):
+            is_solid = bool(entity.dxf.get("solid_fill", 0))
+            for path in entity.paths:
+                verts = getattr(path, "vertices", None)
+                if verts and len(verts) >= 3:
+                    pts = [{"x": round(float(v[0]), 4), "y": round(float(v[1]), 4)} for v in verts]
+                    record_layer(lname, color)
+                    if is_solid and len(pts) <= 8:
+                        entities.append({"type": "SOLID", "points": pts, "layer": lname, "color": color})
+                    else:
+                        entities.append({"type": "POLYLINE", "points": pts, "closed": True, "layer": lname, "color": color})
+
+    for ent in doc.modelspace():
+        try:
+            emit_entity(ent)
+        except Exception:
+            continue
+
+    return {
+        "ok": True,
+        "source": "template_lmb.dxf",
+        "mode": "ge_sheet",
+        "scale": scale_denominator,
+        "center": {"x": round(cx, 4), "y": round(cy, 4)},
+        "entities": entities,
+        "layers": [[name, color] for name, color in used_layers.items()],
+    }
 
 
 def _ollama_model_catalog() -> dict[str, object]:
@@ -3243,7 +3834,7 @@ class ScanHandler(BaseHTTPRequestHandler):
         self._send_json(status, {"error": message})
 
     def do_OPTIONS(self) -> None:
-        if self.path not in {"/scan", "/correct", "/deep-read", "/export-ge-dxf"}:
+        if self.path not in {"/scan", "/correct", "/deep-read", "/export-ge-dxf", "/ge-sheet-geometry"}:
             self._send_json(404, {"error": "Not found"})
             return
         origin = self._allowed_origin()
@@ -3275,9 +3866,9 @@ class ScanHandler(BaseHTTPRequestHandler):
             self._send_json(404, {"error": "Not found"})
 
     def do_POST(self) -> None:
-        if self.path not in {"/scan", "/correct", "/deep-read", "/export-ge-dxf"}:
+        if self.path not in {"/scan", "/correct", "/deep-read", "/export-ge-dxf", "/ge-sheet-geometry"}:
             self._reject_unread_body(
-                404, "Use POST /scan, /correct, /deep-read, or /export-ge-dxf."
+                404, "Use POST /scan, /correct, /deep-read, /export-ge-dxf, or /ge-sheet-geometry."
             )
             return
         if self.headers.get("Origin") is not None and self._allowed_origin() is None:
@@ -3292,6 +3883,9 @@ class ScanHandler(BaseHTTPRequestHandler):
             return
         if self.path == "/export-ge-dxf":
             self._handle_ge_dxf_export()
+            return
+        if self.path == "/ge-sheet-geometry":
+            self._handle_ge_sheet_geometry()
             return
 
         content_type = self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
@@ -3382,6 +3976,45 @@ class ScanHandler(BaseHTTPRequestHandler):
             self._send_json(500, {"error": "GE DXF export failed: " + str(exc)})
             return
         self._send_dxf(dxf)
+
+    def _handle_ge_sheet_geometry(self) -> None:
+        content_type = self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
+        if content_type != "application/json":
+            self._reject_unread_body(415, "Send application/json with drawing and metadata.")
+            return
+        try:
+            length = int(self.headers.get("Content-Length", ""))
+        except ValueError:
+            self._reject_unread_body(411, "A valid Content-Length header is required.")
+            return
+        if length <= 0:
+            self._reject_unread_body(400, "Empty request body.")
+            return
+        if length > MAX_TEXT_BYTES:
+            self._reject_unread_body(413, "Request exceeds the 2 MiB limit.")
+            return
+        body = self.rfile.read(length)
+        if len(body) != length:
+            self._send_json(400, {"error": "Incomplete request body."})
+            return
+        try:
+            payload = json.loads(body.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            self._send_json(400, {"error": "Request body must be valid JSON."})
+            return
+        if not isinstance(payload, dict):
+            self._send_json(400, {"error": "Request body must be a JSON object."})
+            return
+        try:
+            geometry = extract_ge_sheet_geometry(payload)
+        except ValueError as exc:
+            self._send_json(400, {"error": str(exc)})
+            return
+        except (OSError, ezdxf.DXFError, RuntimeError) as exc:
+            self.log_error("GE sheet geometry extraction failed: %s", exc)
+            self._send_json(500, {"error": "GE sheet geometry failed: " + str(exc)})
+            return
+        self._send_json(200, geometry)
 
     def _handle_deep_read_request(self) -> None:
         model = self.headers.get("X-Ollama-Model", VISION_MODEL).strip() or VISION_MODEL
@@ -3486,7 +4119,7 @@ def serve(port: int = DEFAULT_PORT) -> None:
     print(
         f"Title scanner service listening at http://127.0.0.1:{port} "
         "(endpoints: /scan, /correct, /deep-read, /ollama/models, "
-        "/export-ge-dxf; Ctrl+C to stop)"
+        "/export-ge-dxf, /ge-sheet-geometry; Ctrl+C to stop)"
     )
     try:
         server.serve_forever()

@@ -1232,6 +1232,10 @@
       t = t.replace(/\bB[t7]?LM\b/g, "BLLM");
       t = t.replace(/\b(?:long|a1ong|al0ng)\s+(?:fine|1ine|l1ne)\b/gi, "along line");
       t = t.replace(/\b(?:a1ong|al0ng)\b/gi, "along");
+      t = t.replace(/([EW])\.{2,}/gi, "$1.");
+      t = t.replace(/(\b[NS]\.?\s*\d{1,2}\s*(?:°|º|deg(?:rees?)?\.?|d\.?)\s*\d{1,2}\s*'?(?:\s*\d{1,2}(?:\.\d+)?\s*"?)?\s+)M\.?(\s+\d)/gi, "$1W.$2");
+      t = t.replace(/\bB[E8]M(?=\s+NO\.?\s*\d)/gi, "BBM");
+      t = t.replace(/\b(LOT\s+)Z(?=\d)/gi, "$12");
       t = t.replace(/([EW])\.?[a-z](?![A-Za-z])/g, "$1. ");
       t = t.replace(/\s+([,;:.])/g, "$1");
 
@@ -1241,7 +1245,13 @@
            .replace(/[\u2018\u2019']/g, "' ")
            .replace(/[\u201c\u201d"]/g, '" ');
 
-      t = t.replace(/\b(?:th[eoc]nce|tlhence|tlience|thencc|theuce|thenee|thance|therealter|thenoe)\b/gi, "thence");
+      t = t.replace(/\b(?:th[eoc]nce|tlhence|tlience|thencc|theuce|thenee|thance|therealter|thenoe|therence|theence|tnence)\b/gi, "thence");
+      t = t.replace(/\bthe\s+N(?=\s+(?:due\s+)?(?:[NS]\.?\s*\d|NORTH|SOUTH|EAST|WEST))/gi, "thence");
+      t = t.replace(/\b(?:thereon|thereto|therein)\b(?=\s+(?:due\s+)?(?:N|S|NORTH|SOUTH|EAST|WEST)\b)/gi, "thence");
+      t = t.replace(/\b(?:Read|R0ad|Roacl)\s+(?=(?:Lot|Let|L0t|1ot)\b|\d)/gi, (match) => preserveWordCase(match.trim(), "Road") + " ");
+      t = t.replace(/\b(?:Let|L0t|1ot|Lo1)\s+(?=[0-9])/gi, (match) => preserveWordCase(match.trim(), "Lot") + " ");
+      t = t.replace(/\bB\.\s*B\.\s*M\./gi, "B.B.M.");
+      t = t.replace(/\bB\.\s*L\.\s*L\.\s*M\./gi, "B.L.L.M.");
       t = t.replace(/(\bthence|\bthereafter|\bnext|\bfinally|\blastly|\bthen)(?=\s*[NS]\s*\.?\s*\d)/gi, "$1 ");
       t = t.replace(/\b(?:mun[i1l]c[i1l]pal[i1l]ty|munieipality)\b/gi, (match) => preserveWordCase(match, "municipality"));
       t = t.replace(/\b(?:certif[i1l]cate|certiflcate)\b/gi, (match) => preserveWordCase(match, "certificate"));
@@ -1254,7 +1264,7 @@
       t = t.replace(/\bbeg[il1]nn[il1]ng\b/gi, "beginning");
 
       t = t.replace(
-        /(^|\s)(NORTH|SOUTH|N|S)[\s.,:;]*(\d{1,3}(?:\.\d+)?)\s*(?:degrees?|deg\.?|d(?:eg)?)?\s*(?:(\d{1,2})\s*(?:minutes?|mins?|min\.?|['′])?\s*)?(?:(\d{1,2})\s*(?:seconds?|secs?|sec\.?|["″])?\s*)?(EAST|WEST|E|W)(?![A-Z])/gi,
+        /(^|\s)(NORTH|SOUTH|N|S)[\s.,:;]*(\d{1,3}(?:\.\d+)?)\s*(?:degrees?|deg\.?|d(?:eg)?)?\s*(?:(\d{1,2})\s*(?:minutes?|mins?|min\.?|['′])?\s*)?(?:(\d{1,2})\s*(?:seconds?|secs?|sec\.?|["″])?\s*)?(EAST|WEST|E|W)\.?(?![A-Z])/gi,
         (_, prefix, rawNs, d, m, s, rawEw) => {
           const fixNum = (v) => String(v || "0")
             .replace(/[Il]/g, "1")
@@ -1287,23 +1297,117 @@
 
     function convertTabularEtitles(raw) {
       let source = String(raw || "")
-        .replace(/\b((?:PCS|PSD|CAD|PLS|PSU|FLS))\s*-\s*\r?\n\s*(?=\d)/gi, "$1-")
+        .replace(/\b((?:PCS|PSD|BSD|CAD|PLS|PSU|FLS))\s*-\s*\r?\n\s*(?=\d)/gi, "$1-")
         .replace(/[`´‘’′]/g, "'");
       const mother = source.split(/MEMORANDUM\s+OF\s+ENCUMBRANCES/i)[0];
-      if (!/(?:\bBOUNDARIES\s*:|\bLINE\s*\|?\s*BEARING\b|\bTIE\s+POINT\s*:|\bTO\s+CORNER\s+1\b)/i.test(mother)) {
-        return "";
+
+      const cleanTableLine = (rawLine) => {
+        let line = String(rawLine || "").trim();
+        if (/^\|?(?:\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?$/.test(line)) return "";
+        if (line.startsWith("|")) line = line.slice(1).trim();
+        if (line.endsWith("|")) line = line.slice(0, -1).trim();
+        return line;
+      };
+      const rowIdPattern = /^(?:(?:LINE|CORNER|COR\.?|PT\.?)\s*)?(\d{1,3})\s*(?:[-–—]|to|\|)\s*(\d{1,3})\s*\|?\s*(.*)$/i;
+      const splitInlineTableRows = (block) =>
+        String(block || "")
+          .replace(/[ \t]+(?=\bTO\s+(?:CORNER|COR\.?|PT\.?)\s*1\b)/gi, "\n")
+          .replace(
+            /[ \t]+(?=(?:LINE\s+)?\d{1,3}\s*[-–—]\s*\d{1,3}\s*\|?\s*(?:NORTH|SOUTH|EAST|WEST|NORTHEAST|NORTHWEST|SOUTHEAST|SOUTHWEST|NE|NW|SE|SW|DUE\s+[NSEW]|[NS]\.?\s*\d))/gi,
+            "\n"
+          );
+      const collectRows = (block) => {
+        const rows = [];
+        for (const rawLine of splitInlineTableRows(block).split(/\r?\n/)) {
+          const line = cleanTableLine(rawLine);
+          if (!line || /^(?:(?:LINES?|CORNERS?|COURSES?|FROM)\s*\|?\s*(?:TO\s*\|?\s*)?(?:BEARINGS?|DIRECTIONS?)|TO\s+(?:CORNER|COR\.?|PT\.?)\s*\d+|(?:TIE|BLLM|BBM|BEM|MBM|T\.P\.)[^|]*\|?\s*1\b)/i.test(line)) {
+            continue;
+          }
+          if (rowIdPattern.test(line)) rows.push(line);
+          else if (rows.length) rows[rows.length - 1] += " " + line;
+        }
+        return rows;
+      };
+      const parseMeasurement = (value) => {
+        const normalizedVal = String(value || "")
+          .replace(/[`´‘’′]/g, "'")
+          .replace(/[\u201c\u201d″]/g, '"')
+          .replace(/([EW])\.{2,}/gi, "$1.")
+          .replace(/(\b[NS]\.?\s*\d{1,2}\s*(?:°|º|deg(?:rees?)?\.?|d\.?)\s*\d{1,2}\s*'?(?:\s*\d{1,2}(?:\.\d+)?\s*"?)?\s+)M\.?(\s+\d)/gi, "$1W.$2")
+          .trim();
+        const dueMatch = normalizedVal.match(/\b(?:DUE\s+)?(NORTH|SOUTH|EAST|WEST)\b\.?/i);
+        const quadrantMatch = normalizedVal.match(
+          /(?:^|[\s|])(NORTH|SOUTH|N|S)\.?\s*(?:(\d{1,2})\s*(?:degrees?|deg\.?|d\.?|°|º|o(?=\s|\d))\s*(?:(\d{1,2})\s*(?:minutes?|mins?|min\.?|')?\s*)?(?:(\d{1,2}(?:\.\d+)?)\s*(?:seconds?|secs?|sec\.?|")?\s*)?|(\d{1,2})\s*[-:]\s*(\d{1,2})(?:\s*[-:]\s*(\d{1,2}(?:\.\d+)?))?\s*|(\d{1,2})\s+(\d{1,2})(?:\s*')?(?:\s+(\d{1,2}(?:\.\d+)?)(?:\s*")?)?\s+)(EAST|WEST|E|W)\.?(?![A-Za-z])/i
+        );
+        let bearingStr = "";
+        let afterBearing = "";
+        if (quadrantMatch) {
+          const ns = /^N/i.test(quadrantMatch[1]) ? "N" : "S";
+          const ew = /^E/i.test(quadrantMatch[11]) ? "E" : "W";
+          const deg = quadrantMatch[2] || quadrantMatch[5] || quadrantMatch[8] || "0";
+          const min = (quadrantMatch[3] || quadrantMatch[6] || quadrantMatch[9] || "0").padStart(2, "0");
+          const sec = (quadrantMatch[4] || quadrantMatch[7] || quadrantMatch[10] || "0").padStart(2, "0");
+          if (Number(deg) > 90 || Number(min) >= 60 || Number(sec) >= 60) return null;
+          bearingStr = `${ns}. ${deg.padStart(2, "0")} deg. ${min}' ${sec}" ${ew}.`;
+          afterBearing = normalizedVal.slice(quadrantMatch.index + quadrantMatch[0].length);
+        } else if (dueMatch && (/\bDUE\b/i.test(normalizedVal) || /^\s*(?:NORTH|SOUTH|EAST|WEST)\.?\s*(?:\||\d)/i.test(normalizedVal))) {
+          const dir = dueMatch[1].toUpperCase();
+          const dueMap = {
+            NORTH: `N. 00 deg. 00' 00" E.`,
+            SOUTH: `S. 00 deg. 00' 00" W.`,
+            EAST: `N. 90 deg. 00' 00" E.`,
+            WEST: `S. 90 deg. 00' 00" W.`
+          };
+          bearingStr = dueMap[dir];
+          afterBearing = normalizedVal.slice(dueMatch.index + dueMatch[0].length);
+        } else {
+          return null;
+        }
+        const distance = afterBearing.match(/(?:^|[\s|,])(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:[.,]\d+)?)(?:\s*(?:meters?|metres?|mts?\.?|mtrs?\.?|m\.?))?(?![A-Za-z])/i);
+        if (!distance) return null;
+        let length = distance[1];
+        if (length.includes(",") && !length.includes(".")) {
+          length = /^\d{1,3}(?:,\d{3})+$/.test(length) ? length.replace(/,/g, "") : length.replace(",", ".");
+        } else {
+          length = length.replace(/,/g, "");
+        }
+        if (!Number.isFinite(Number(length)) || Number(length) <= 0) return null;
+        return { bearing: bearingStr, distance: `${length} m.` };
+      };
+
+      const tableHeader = mother.match(
+        /\b(?:LINES?|CORNERS?|COURSES?|FROM\s*\|?\s*TO)\s*\|?\s*BEARINGS?\s*\|?\s*DISTANCES?(?:\s*\([^)]*\))?/i
+      );
+      const tableBody = tableHeader
+        ? mother.slice(tableHeader.index + tableHeader[0].length).split(/\bAREA\s*[:=]|\bMEMORANDUM\s+OF\s+ENCUMBRANCES\b/i)[0]
+        : mother;
+      const legs = [];
+      for (const row of collectRows(tableBody)) {
+        const parsed = row.match(rowIdPattern);
+        if (!parsed) continue;
+        const startPt = Number(parsed[1]);
+        const endPt = Number(parsed[2]);
+        // Never treat tie rows (0-1, 1-1, or monument-to-corner-1 before any lot leg) as Leg 1
+        if (startPt === 0 || startPt === endPt || (legs.length === 0 && endPt === 1)) continue;
+        const cells = parsed[3].split("|").map((part) => part.trim()).filter(Boolean);
+        const measure = parseMeasurement(cells.length > 1 ? `${cells[0]} ${cells[1]}` : parsed[3]);
+        if (!measure) continue;
+        const destination = endPt === 1 ? "the point of beginning" : `point ${parsed[2]}`;
+        legs.push(`thence ${measure.bearing}, ${measure.distance} to ${destination};`);
       }
+      // CRITICAL: Never return a header-only stub when < 3 tabular legs were extracted!
+      if (legs.length < 3) return "";
 
       const firstMatch = (pattern, text = mother) => {
         const match = text.match(pattern);
         return match ? match[1].trim() : "";
       };
-      const lot = firstMatch(/\bLOT\s+NO\.?\s*[:=]\s*(?:LOT\s+)?([A-Z0-9-]+)/i);
-      const plan = firstMatch(/\bPLAN\s+NO\.?\s*[:=]\s*((?:(?:\(LRA\)|LRA)\s*)?(?:PCS|PSD|CAD|PLS|PSU|FLS)\s*-\s*\d+(?:\s*-\s*\d+)?)/i)
+      const lot = firstMatch(/\bLOT\s+(?:NO\.?\s*[:=]\s*(?:LOT\s+)?)?(?!NO\b)([A-Z0-9][A-Z0-9-]*(?:\s*,\s*(?:Block|Blk\.?)\s+[A-Z0-9-]+)?)/i);
+      const plan = firstMatch(/\b(?:PLAN\s+NO\.?\s*[:=]\s*)?((?:(?:\(LRA\)|LRA)\s*)?(?:PCS|PSD|BSD|CAD|PLS|PSU|FLS)\s*-\s*\d+(?:\s*-\s*\d+)?)/i)
         .replace(/\s*-\s*/g, "-")
         .replace(/\s+/g, " ");
       const location = firstMatch(
-        /\bLOCATION\s*:\s*([\s\S]*?)(?=\r?\n\s*(?:TCT\s+NO|LOT\s+NO|PLAN\s+NO|AREA\s*:|BOUNDARIES\s*:|TIE\s+POINT\s*:)|$)/i
+        /\bLOCATION\s*:\s*([\s\S]*?)(?=\r?\n\s*(?:TCT\s+NO|LOT\s+NO|PLAN\s+NO|AREA\s*[:=]|BOUNDARIES\s*:|TIE\s+POINT\s*:)|$)/i
       ).replace(/---[^\r\n]*---/g, "")
         .replace(/\bPage\s+No\.?\s*:\s*\d+\b/gi, "")
         .replace(/\(?continued\s+(?:on\s+next\s+page|from\s+page\s+\d+)\)?/gi, "")
@@ -1317,24 +1421,13 @@
       ].filter(Boolean);
       if (header.length) sections.push(header.join(" | "));
 
-      const collectRows = (block) => {
-        const rows = [];
-        for (const rawLine of String(block || "").split(/\r?\n/)) {
-          const line = rawLine.trim();
-          if (!line || /^(?:LINE\s*\|?\s*(?:BEARING|DIRECTION)|TO\s+CORNER\s+\d+)/i.test(line)) continue;
-          if (/^(?:LINE\s*)?\d{1,3}\s*[-–]\s*\d{1,3}\b/i.test(line)) rows.push(line);
-          else if (rows.length) rows[rows.length - 1] += " " + line;
-        }
-        return rows;
-      };
-      const rowMatch = (row) => row.match(/^(?:LINE\s*)?(\d{1,3})\s*[-–]\s*(\d{1,3})\s*(.*)$/i);
       const boundariesMatch = mother.match(
-        /\bBOUNDARIES\s*:\s*([\s\S]*?)(?=\bTIE\s+POINT\s*:|\bLINE\s*\|?\s*BEARING\b|\bAREA\s*:|$)/i
+        /\bBOUNDARIES\s*:\s*([\s\S]*?)(?=\bTIE\s+POINT\s*:|\b(?:LINES?|CORNERS?|FROM\s*\|?\s*TO)\s*\|?\s*BEARINGS?\b|\bAREA\s*[:=]|$)/i
       );
       if (boundariesMatch) {
         const boundaryLines = [];
         for (const row of collectRows(boundariesMatch[1])) {
-          const parsed = rowMatch(row);
+          const parsed = row.match(rowIdPattern);
           if (!parsed) continue;
           const columns = parsed[3].split("|").map((part) => part.trim()).filter(Boolean);
           let direction = columns.length >= 2 ? columns[0] : "";
@@ -1361,51 +1454,30 @@
         }
       }
 
-      const parseMeasurement = (value) => {
-        const bearing = value.match(/(?:^|\s)([NS])\.?\s*(\d{1,2})\s*(?:degrees?|deg\.?|d\.?|°|º)\s*(?:(\d{1,2})\s*(?:minutes?|mins?|min\.?|')?\s*)?(?:(\d{1,2})\s*(?:seconds?|secs?|sec\.?|")?\s*)?([EW])\.?(?![A-Z])/i);
-        if (!bearing) return null;
-        const afterBearing = value.slice(bearing.index + bearing[0].length);
-        const distance = afterBearing.match(/(\d+(?:[.,]\d+)?)(?:\s*(?:meters?|metres?|mts?\.?|mtrs?\.?|m\.?))?/i);
-        if (!distance) return null;
-        const deg = bearing[2];
-        const min = (bearing[3] || "0").padStart(2, "0");
-        const sec = (bearing[4] || "0").padStart(2, "0");
-        const length = distance[1].replace(",", ".");
-        if (!Number.isFinite(Number(length)) || Number(length) <= 0) return null;
-        return {
-          bearing: `${bearing[1].toUpperCase()}. ${deg} deg. ${min}' ${sec}" ${bearing[5].toUpperCase()}.`,
-          distance: `${length} m.`
-        };
-      };
       const tieMatch = mother.match(
-        /\bTIE\s+POINT\s*:\s*([\s\S]*?)(?=\bBOUNDARIES\s*:|\bLINE\s*\|?\s*BEARING\b|\bAREA\s*:|$)/i
+        /\bTIE\s+POINT\s*:\s*([\s\S]*?)(?=\bBOUNDARIES\s*:|\b(?:LINES?|CORNERS?|FROM\s*\|?\s*TO)\s*\|?\s*BEARINGS?\b|\bAREA\s*[:=]|$)/i
       );
-      if (tieMatch || /\bTO\s+CORNER\s+1\b/i.test(mother)) {
+      const tieCornerMatch = splitInlineTableRows(mother).match(/(?:\bTO\s+CORNER\s+1\b|\b(?:TIE|BLLM|BBM|BEM|T\.P\.)[^\r\n|]{0,25}(?:[-–]|\|)\s*1\b)[^\r\n]*/i);
+      if (tieMatch || tieCornerMatch) {
         const tieText = tieMatch ? tieMatch[1] : "";
-        const tieName = tieText.replace(/\bTO\s+CORNER\s+1\b[\s\S]*$/i, "").replace(/\s+/g, " ").trim().replace(/[,;.\s]+$/g, "");
-        const tie = parseMeasurement(tieText);
-        sections.push(
-          tie && tieName
-            ? `Beginning at a point marked "1" on plan, being ${tie.bearing}, ${tie.distance} from ${tieName};`
-            : `Beginning at a point marked "1" on plan${tieName ? `, being from ${tieName}` : ""};`
-        );
+        const tieCornerLine = tieCornerMatch ? cleanTableLine(tieCornerMatch[0]) : "";
+        let tieName = tieText.replace(/\bTO\s+CORNER\s+1\b[\s\S]*$/i, "").replace(/\s+/g, " ").trim().replace(/[,;.\s]+$/g, "");
+        if (!tieName && tieCornerLine) {
+          const monM = tieCornerLine.match(/^(BLLM[^|]*|BBM[^|]*|MBM[^|]*)/i);
+          if (monM) tieName = monM[1].trim().replace(/[,;.\s-]+$/, "");
+        }
+        const tie = parseMeasurement(`${tieText} ${tieCornerLine}`);
+        if (tie) {
+          sections.push(
+            `Beginning at a point marked "1" on plan, being ${tie.bearing}, ${tie.distance} from ${tieName || "BLLM / MONUMENT"};`
+          );
+        } else if (tieName) {
+          sections.push(`Beginning at a point marked "1" on plan, being from ${tieName};`);
+        }
       }
 
-      const table = mother.match(
-        /\bLINE\s*\|?\s*BEARING\s*\|?\s*DISTANCE\b([\s\S]*?)(?=\bAREA\s*:|\bMEMORANDUM\s+OF\s+ENCUMBRANCES\b|$)/i
-      );
-      const legs = [];
-      for (const row of collectRows(table ? table[1] : "")) {
-        const parsed = rowMatch(row);
-        if (!parsed) continue;
-        const cells = parsed[3].split("|").map((part) => part.trim()).filter(Boolean);
-        const measure = parseMeasurement(cells.length > 1 ? `${cells[0]} ${cells[1]}` : parsed[3]);
-        if (!measure) continue;
-        const destination = Number(parsed[2]) === 1 ? "the point of beginning" : `point ${parsed[2]}`;
-        legs.push(`thence ${measure.bearing}, ${measure.distance} to ${destination};`);
-      }
       sections.push(...legs);
-      const area = firstMatch(/\bAREA\s*:\s*([^\r\n]+)/i);
+      const area = firstMatch(/\bAREA\s*[:=]\s*([^\r\n]+)/i);
       if (area) {
         const canonicalArea = area
           .replace(/\b(?:SQ\.?\s*M\.?|SQM|SQUARE\s+METRES?)\b/gi, "SQUARE METERS")
@@ -1426,6 +1498,9 @@
     const DEEP_READ_API_URL = "http://127.0.0.1:8765/deep-read";
     const OLLAMA_MODELS_API_URL = "http://127.0.0.1:8765/ollama/models";
     const GE_DXF_API_URL = "http://127.0.0.1:8765/export-ge-dxf";
+    const GE_SHEET_GEOMETRY_API_URL = "http://127.0.0.1:8765/ge-sheet-geometry";
+    let geTemplateRequestSeq = 0;
+    let geTemplateGeometryCache = { key: "", geometry: null };
     const DEFAULT_VISION_MODEL = "qwen2.5vl:3b";
     const LOCAL_SCANNER_START_HINT =
       "Run py -3.11 scan_title.py --serve from the project folder (port 8765).";
@@ -2419,7 +2494,7 @@
         .replace(/[,;]+/g, " ")
         .replace(/\s+/g, " ")
         .trim();
-      const orderedPlanRefs = planRefs.map((ref) => ref.replace(/\s*[-–—]\s*/g, "-"));
+      const orderedPlanRefs = planRefs.map((ref) => ref.replace(/\s*[-–—]+\s*/g, "-"));
       const planPhrasePattern = /\b(?:OF\s+THE\s+)?(?:SUBDIVISION\s+PLAN|SUBDIVISION|PLAN(?:\s+\d[A-Z0-9-]*)?)\b/gi;
       const roadPattern = /\bROAD(?:\s+(?:LOT|BLOCK)\s+[A-Z0-9-]+)?\b/gi;
 
@@ -2450,7 +2525,7 @@
     function splitBoundingClauses(text) {
       const boundaryStart = `(?:(?:bounded|bound)\\s+(?:on|to)|on)\\s+(?:the\\s+)?${COMPASS_DIRECTION_PATTERN}`;
       const separators = new RegExp(
-        `\\n+\\s*(?=${boundaryStart}\\b)|;|\\.(?=\\s*(?:${boundaryStart}|beginning|commencing|starting|thence|containing)\\b)|,\\s*(?=(?:and\\s+)?${boundaryStart}\\b)|\\s+and\\s+(?=${boundaryStart}\\b)`,
+        `\\n+\\s*(?=${boundaryStart}\\b|is\\s+registered\\b|IT\\s+IS\\s+FURTHER\\s+CERTIFIED\\b)|;|\\.(?=\\s*(?:${boundaryStart}|beginning|commencing|starting|thence|containing|is\\s+registered|IT\\s+IS\\s+FURTHER\\s+CERTIFIED|This\\s+certificate)\\b)|,\\s*(?=(?:and\\s+)?${boundaryStart}\\b)|\\s+and\\s+(?=${boundaryStart}\\b)`,
         "i"
       );
       return String(text || "")
@@ -2516,14 +2591,14 @@
 
     function parseBearingFromClause(clause) {
       const quadrantPattern =
-        /\b(NORTH|SOUTH|N|S)\.?\s*(\d{1,3}(?:\.\d+)?)\s*(?:(?:degrees?|deg\.?|d|°|º)\s*)?(?:(\d{1,2}(?:\.\d+)?)\s*(?:minutes?|mins?|min\.?|['′])?\s*)?(?:(\d{1,2}(?:\.\d+)?)\s*(?:seconds?|secs?|sec\.?|["″])?\s*)?(EAST|WEST|E|W)\b/i;
+        /\b(NORTH|SOUTH|N|S)\.?\s*(?:(\d{1,3}(?:\.\d+)?)\s*(?:(?:degrees?|deg\.?|d\.?|°|º|o(?=\s|\d))\s*)(?:(\d{1,2}(?:\.\d+)?)\s*(?:minutes?|mins?|min\.?|['′`´])?\s*)?(?:(\d{1,2}(?:\.\d+)?)\s*(?:seconds?|secs?|sec\.?|["″])?\s*)?|(\d{1,2})\s*[-:]\s*(\d{1,2})(?:\s*[-:]\s*(\d{1,2}(?:\.\d+)?))?\s*|(\d{1,2})\s+(\d{1,2})(?:\s*['′`´])?(?:\s+(\d{1,2}(?:\.\d+)?)(?:\s*["″])?)?\s+)(EAST|WEST|E|W)\b/i;
       const match = clause.match(quadrantPattern);
       if (match) {
         const ns = /^(?:N|NORTH)$/i.test(match[1]) ? "N" : "S";
-        const ew = /^(?:E|EAST)$/i.test(match[5]) ? "E" : "W";
-        const deg = Number(match[2]);
-        const min = Number(match[3] || 0);
-        const sec = Number(match[4] || 0);
+        const ew = /^(?:E|EAST)$/i.test(match[11]) ? "E" : "W";
+        const deg = Number(match[2] || match[5] || match[8] || 0);
+        const min = Number(match[3] || match[6] || match[9] || 0);
+        const sec = Number(match[4] || match[7] || match[10] || 0);
         if (
           deg > 90 ||
           min >= 60 ||
@@ -2802,23 +2877,65 @@
       return expanded;
     }
 
+    function stripLeakedTieLeg(list, warnList) {
+      if (list.length < 4) return list;
+      const fullErr = computeTraverseDelta(list).err;
+      const tail = list.slice(1);
+      const tailErr = computeTraverseDelta(tail).err;
+      const tailPerim = tail.reduce((sum, leg) => sum + leg.dist, 0);
+      const tailTol = Math.max(0.75, tailPerim * 0.015);
+      if (
+        tailErr <= tailTol &&
+        fullErr > Math.max(5, list[0].dist * 0.4) &&
+        fullErr > tailErr * 5
+      ) {
+        warnList.push(
+          `Removed a leaked tie line (${list[0].cad}, ${list[0].dist.toFixed(2)} m) from Leg 1 because the remaining ${tail.length} legs already form a closed parcel (closure ${tailErr.toFixed(3)} m).`
+        );
+        return tail;
+      }
+      return list;
+    }
+
     function parseLandTitle(raw) {
       const tabular = convertTabularEtitles(raw);
-      const normalizedFull = healOcrTitleText(tabular || raw)
-        .replace(/\r\n?/g, "\n")
-        .replace(/[ \t]+/g, " ")
-        .replace(/\n\s*(?=(?:thence|then|thereafter|next|finally|lastly)\b)/gi, "; ")
+      const healedSource = healOcrTitleText(tabular || raw).replace(/\r\n?/g, "\n");
+      const motherSource = healedSource.split(/\bMEMORANDUM\s+OF\s+ENCUMBRANCES\b/i)[0];
+
+      // Join wrapped "being \n N. 80 deg..." lines first so tie bearings stay inside the Beginning clause.
+      const normalizedLines = motherSource
+        .split("\n")
+        .map((line) => line.replace(/[ \t]+/g, " ").trim())
+        .filter(Boolean)
+        .join("\n")
+        .replace(/\b(being)\s*\n\s*/gi, "$1 ");
+      const normalizedFull = normalizedLines
+        .replace(
+          /\n\s*(?=(?:thence|then|thereafter|next|finally|lastly|following)\b|\d{1,3}\s*[-–—]\s*\d{1,3}\b|(?:DUE\s+)?(?:NORTH|SOUTH|EAST|WEST|[NS]\.?\s*\d{1,2}\s*(?:deg|°|º|d|[-:\s]\d)))/gi,
+          "; "
+        )
         .replace(/\s+/g, " ");
-      const areaStart = normalizedFull.search(/\bcontaining\s+an\s+area\b/i);
-      const traverseSource = areaStart === -1
-        ? normalizedFull
-        : normalizedFull.slice(0, areaStart);
-      const firstLegCue = /\b(?:thence|then|thereafter|next|finally|lastly)\b/i.exec(traverseSource);
+
+      // Only cut at "containing an area" if it appears AFTER the boundary legs (never when area is in the preamble).
+      let traverseSource = normalizedFull;
+      const bearingProbeRe = /\b(?:(?:NORTH|SOUTH|N|S)\.?\s*\d{1,2}\s*(?:(?:deg(?:rees?)?\.?|d\.?|°|º)\s*(?:\d{1,2}\s*['′]?\s*)?(?:\d{1,2}\s*["″]?\s*)?|[-:]\s*\d{1,2}(?:\s*[-:]\s*\d{1,2})?\s*|\s+\d{1,2}(?:\s+\d{1,2})?\s+)(?:EAST|WEST|E|W)|DUE\s+(?:NORTH|SOUTH|EAST|WEST))\b/gi;
+      const areaMatchAll = [...normalizedFull.matchAll(/\bcontaining\s+(?:an?\s+)?area\b/gi)];
+      for (const areaM of areaMatchAll) {
+        const before = normalizedFull.slice(0, areaM.index);
+        if ((before.match(bearingProbeRe) || []).length >= 3) {
+          traverseSource = before;
+          break;
+        }
+      }
+
+      // Match the first leg cue ONLY when followed by a bearing/direction (ignoring "Continued on next page").
+      const legCueBeforeBearing = /\b(?:thence|then|thereafter|next|finally|lastly|following)\b(?=\s*,?\s*(?:along\b|due\b|NORTH|SOUTH|EAST|WEST|[NS]\.?\s*\d))/i;
+      const firstLegCue = legCueBeforeBearing.exec(traverseSource);
       const traverseText = firstLegCue
         ? traverseSource.slice(firstLegCue.index + firstLegCue[0].length)
         : traverseSource;
       const clauses = traverseText
-        .split(/\b(?:thence|then|thereafter|next|finally|lastly)\b|;/i)
+        .split(/\b(?:thence|thereafter|finally|lastly|following)\b|\b(?:then|next)\b(?=\s*,?\s*(?:along\b|due\b|NORTH|SOUTH|EAST|WEST|[NS]\.?\s*\d))|;/i)
         .map((clause) => clause.trim())
         .filter(Boolean);
 
@@ -2827,13 +2944,17 @@
 
       for (let idx = 0; idx < clauses.length; idx++) {
         let clause = clauses[idx];
-        if (/^(?:beginning|commencing|starting)\s+at\b/i.test(clause)) {
-          if (legs.length >= 3) {
+        if (
+          /\b(?:beginning|commencing|starting)\s+at\b/i.test(clause) ||
+          /\b(?:TO\s+(?:CORNER|COR\.?|PT\.?)\s*1\b|TIE\s+(?:POINT|LINE)\b|from\s+(?:B\.?L\.?L\.?M\.?|B\.?B\.?M\.?|M\.?B\.?M\.?|B\.?E\.?M\.?|MON(?:UMENT)?|PRS|CBM)\b)/i.test(clause)
+        ) {
+          if (legs.length >= 3 && /\b(?:beginning|commencing|starting)\s+at\b/i.test(clause)) {
             warnings.push(
               "Stopped at a second point of beginning; later descriptions such as a Memorandum of Encumbrances were not plotted."
             );
             break;
           }
+          // Never read a tie-line bearing/distance as Leg 1.
           continue;
         }
         let distanceResult = parseDistanceFromClause(clause);
@@ -2863,7 +2984,8 @@
         }
         if (
           idx + 1 < clauses.length &&
-          !/^(?:thence|then|thereafter|next|finally|lastly)\b/i.test(clauses[idx + 1]) &&
+          !/^(?:thence|then|thereafter|next|finally|lastly|following)\b/i.test(clauses[idx + 1]) &&
+          !/\b(?:beginning|commencing|starting)\s+at\b|\b(?:TO\s+(?:CORNER|COR\.?|PT\.?)\s*1\b|TIE\s+(?:POINT|LINE)\b|from\s+(?:B\.?L\.?L\.?M\.?|B\.?B\.?M\.?|M\.?B\.?M\.?|B\.?E\.?M\.?|MON(?:UMENT)?|PRS|CBM)\b)/i.test(clauses[idx + 1]) &&
           (!distanceResult || !bearingResult || bearingResult.error)
         ) {
           const joinedClause = `${clause} ${clauses[idx + 1]}`;
@@ -2877,9 +2999,9 @@
           }
         }
         const returnsToStart =
-          /\b(?:point|place)\s+of\s+(?:the\s+)?(?:beginning|commencement|start)\b|\bto\s+(?:the\s+)?(?:beginning|starting)\s+point\b/i.test(clause);
+          /\b(?:point|place|corner|cor\.?)\s+of\s+(?:the\s+)?(?:beginning|commencement|start)\b|\bto\s+(?:the\s+)?(?:beginning|starting)\s+(?:point|corner)\b/i.test(clause);
         const targetMatch = clause.match(
-          /\bto\s+(?:the\s+)?point\s+(?:of\s+)?(?:the\s+)?(?:beginning|(\d+))\b/i
+          /\bto\s+(?:the\s+)?(?:point|corner|cor\.?|pt\.?)\s*(?:marked\s*)?(?:of\s+)?(?:the\s+)?(?:beginning|["'\u201c\u201d]?\s*(\d+))\b/i
         );
         const targetPoint = targetMatch && targetMatch[1]
           ? Number(targetMatch[1])
@@ -2934,7 +3056,59 @@
         }
       }
 
-      return { legs: expandCurveLegs(legs, warnings), warnings };
+      // Strategy 3: Universal global (bearing + distance) stream fallback when prose lacks standard cues/semicolons.
+      if (legs.length < 3) {
+        const cleanedStream = traverseSource
+          .replace(
+            /\b(?:beginning|commencing|starting)\s+at\b[\s\S]{0,260}?\bfrom\s+[^;\n]{1,120}(?=[;\n]|\bthence\b|$)/gi,
+            " "
+          )
+          .replace(
+            /\b(?:TO\s+(?:CORNER|COR\.?|PT\.?)\s*1|TIE\s+LINE)\b[\s\S]{0,90}?\d+(?:\.\d+)?(?:\s*(?:meters?|metres?|mts?\.?|mtrs?\.?|m\.?))?(?![A-Za-z])/gi,
+            " "
+          );
+        const pairPattern = /\b((?:NORTH|SOUTH|N|S)\.?\s*(?:\d{1,2}\s*(?:degrees?|deg\.?|d\.?|°|º)\s*(?:\d{1,2}\s*(?:minutes?|mins?|min\.?|['′`´])?\s*)?(?:\d{1,2}(?:\.\d+)?\s*(?:seconds?|secs?|sec\.?|["″])?\s*)?|\d{1,2}\s*[-:]\s*\d{1,2}(?:\s*[-:]\s*\d{1,2}(?:\.\d+)?)?\s*|\d{1,2}\s+\d{1,2}(?:\s*['′`´])?(?:\s+\d{1,2}(?:\.\d+)?(?:\s*["″])?)?\s+)(?:EAST|WEST|E|W)\.?|DUE\s+(?:NORTH|SOUTH|EAST|WEST)\.?)\s*[,|]?\s*(?:(?:for\s+)?(?:a\s+)?distance\s+of\s+)?(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:[.,]\d+)?)\s*(?:meters?|metres?|mts?\.?|mtrs?\.?|m\.?)?(?![A-Za-z])([^;\n]{0,60})/gi;
+        const streamLegs = [];
+        let m;
+        while ((m = pairPattern.exec(cleanedStream)) !== null) {
+          const br = parseBearingFromClause(m[1]);
+          if (!br || !br.bearing) continue;
+          let rawVal = m[2];
+          if (rawVal.includes(",") && !rawVal.includes(".")) {
+            rawVal = /^\d{1,3}(?:,\d{3})+$/.test(rawVal) ? rawVal.replace(/,/g, "") : rawVal.replace(",", ".");
+          } else {
+            rawVal = rawVal.replace(/,/g, "");
+          }
+          const dist = Number(rawVal);
+          if (!Number.isFinite(dist) || dist <= 0) continue;
+          const tail = m[3] || "";
+          const retStart = /\b(?:point|corner)\s+of\s+(?:the\s+)?beginning\b/i.test(tail);
+          const tMatch = tail.match(/\bto\s+(?:the\s+)?(?:point|corner|cor\.?|pt\.?)\s*["'\u201c\u201d]?\s*(\d+)\b/i);
+          const targetPoint = tMatch ? Number(tMatch[1]) : null;
+          streamLegs.push({
+            ...br.bearing,
+            dist,
+            sourceBearing: { ...br.bearing },
+            sourceDistance: dist,
+            inlineAdjoining: "",
+            returnsToStart: retStart || targetPoint === 1,
+            targetPoint,
+            curve: null,
+            curveGroup: streamLegs.length
+          });
+          if (retStart || targetPoint === 1) break;
+        }
+        const cleanedStreamLegs = stripLeakedTieLeg(streamLegs, warnings);
+        if (cleanedStreamLegs.length >= 3) {
+          warnings.push(
+            `Parsed ${cleanedStreamLegs.length} boundary legs using universal bearing/distance stream matching; verify all bearings and distances in the table.`
+          );
+          return { legs: cleanedStreamLegs, warnings };
+        }
+      }
+
+      const finalLegs = stripLeakedTieLeg(expandCurveLegs(legs, warnings), warnings);
+      return { legs: finalLegs, warnings };
     }
 
     function computeTraverseDelta(legs) {
@@ -3010,7 +3184,45 @@
       return [...indices];
     }
 
-    function autoRepairLegsForClosure(legs, threshold) {
+    function legsToVertices(legs, startX = 0, startY = 0) {
+      const pts = [{ x: startX, y: startY }];
+      let x = startX;
+      let y = startY;
+      for (const leg of legs) {
+        const azRad = (toAzimuthDeg(leg.ns, leg.deg, leg.min, leg.sec, leg.ew) * Math.PI) / 180;
+        x += leg.dist * Math.sin(azRad);
+        y += leg.dist * Math.cos(azRad);
+        pts.push({ x, y });
+      }
+      return pts;
+    }
+
+    function polygonSelfIntersects(poly) {
+      const n = poly.length;
+      if (n < 4) return false;
+      const orient = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+      const properCross = (a, b, c, d) => {
+        const o1 = orient(a, b, c);
+        const o2 = orient(a, b, d);
+        const o3 = orient(c, d, a);
+        const o4 = orient(c, d, b);
+        return ((o1 > 1e-9 && o2 < -1e-9) || (o1 < -1e-9 && o2 > 1e-9)) &&
+               ((o3 > 1e-9 && o4 < -1e-9) || (o3 < -1e-9 && o4 > 1e-9));
+      };
+      for (let i = 0; i < n; i++) {
+        const a1 = poly[i];
+        const a2 = poly[(i + 1) % n];
+        for (let j = i + 2; j < n; j++) {
+          if (i === 0 && j === n - 1) continue;
+          const b1 = poly[j];
+          const b2 = poly[(j + 1) % n];
+          if (properCross(a1, a2, b1, b2)) return true;
+        }
+      }
+      return false;
+    }
+
+    function autoRepairLegsForClosure(legs, threshold, statedArea = null) {
       const notes = [];
       let workingLegs = legs.map((l) => ({ ...l }));
       let current = computeTraverseDelta(workingLegs);
@@ -3018,14 +3230,27 @@
         return { legs: workingLegs, error: current.err, notes };
       }
 
+      const areaMatches = (candidateLegs) => {
+        if (statedArea === null || !(statedArea > 0)) return true;
+        const area = computeTraverseArea(candidateLegs);
+        return area > 0 && Math.abs(area - statedArea) / statedArea <= 0.15;
+      };
+      const isCleanPolygon = (candidateLegs) =>
+        !polygonSelfIntersects(legsToVertices(candidateLegs).slice(0, candidateLegs.length));
+
       let bestSingleFlip = null;
       for (let i = 0; i < workingLegs.length; i++) {
-        for (const field of ["ns", "ew"]) {
+        const flipCombos = [["ns"], ["ew"], ["ns", "ew"]];
+        for (const fields of flipCombos) {
           const candidate = workingLegs.map((l) => ({ ...l }));
-          const oldVal = candidate[i][field];
-          candidate[i][field] = oldVal === (field === "ns" ? "N" : "E")
-            ? (field === "ns" ? "S" : "W")
-            : (field === "ns" ? "N" : "E");
+          const oldQ = `${candidate[i].ns}${candidate[i].ew}`;
+          for (const field of fields) {
+            const oldVal = candidate[i][field];
+            candidate[i][field] = oldVal === (field === "ns" ? "N" : "E")
+              ? (field === "ns" ? "S" : "W")
+              : (field === "ns" ? "N" : "E");
+          }
+          const newQ = `${candidate[i].ns}${candidate[i].ew}`;
           candidate[i].cad = formatCadBearing(
             candidate[i].ns,
             candidate[i].deg,
@@ -3034,11 +3259,17 @@
             candidate[i].ew
           );
           const res = computeTraverseDelta(candidate);
-          if (res.err < current.err * 0.45 && (!bestSingleFlip || res.err < bestSingleFlip.err)) {
+          if (
+            res.err < current.err * 0.45 &&
+            isCleanPolygon(candidate) &&
+            areaMatches(candidate) &&
+            (!bestSingleFlip || res.err < bestSingleFlip.err - 1e-6 || (Math.abs(res.err - bestSingleFlip.err) <= 1e-6 && fields.length < bestSingleFlip.flips))
+          ) {
             bestSingleFlip = {
               legs: candidate,
               err: res.err,
-              note: `Auto-fixed Leg ${i + 1} quadrant (${field.toUpperCase()}: ${oldVal} -> ${candidate[i][field]}) to cut closure gap from ${current.err.toFixed(3)} m to ${res.err.toFixed(3)} m.`
+              flips: fields.length,
+              note: `Auto-fixed Leg ${i + 1} quadrant (${oldQ} -> ${newQ}) to cut closure gap from ${current.err.toFixed(3)} m to ${res.err.toFixed(3)} m.`
             };
           }
         }
@@ -3061,7 +3292,12 @@
             if (nextDist <= 0 || nextDist > 5000) continue;
             candidate[i].dist = nextDist;
             const res = computeTraverseDelta(candidate);
-            if (res.err < current.err * 0.45 && (!bestDistFix || res.err < bestDistFix.err)) {
+            if (
+              res.err < current.err * 0.45 &&
+              isCleanPolygon(candidate) &&
+              areaMatches(candidate) &&
+              (!bestDistFix || res.err < bestDistFix.err)
+            ) {
               bestDistFix = {
                 legs: candidate,
                 err: res.err,
@@ -3077,13 +3313,14 @@
         }
       }
 
-      if (current.err > 0.001) {
-        const totalDist = workingLegs.reduce((sum, l) => sum + l.dist, 0) || 1;
+      // Only run Bowditch balancing on genuine small survey rounding errors — never on gross OCR errors.
+      const totalDist = workingLegs.reduce((sum, l) => sum + l.dist, 0) || 1;
+      const maxBowditchError = Math.max(0.5, totalDist * 0.015);
+      if (current.err > 0.001 && current.err <= maxBowditchError && isCleanPolygon(workingLegs)) {
         const { dx: misDx, dy: misDy, err: beforeBalance } = computeTraverseDelta(workingLegs);
         let curX = 0;
         let curY = 0;
         let cumDist = 0;
-        const prevPts = [{ x: 0, y: 0 }];
         const adjPts = [{ x: 0, y: 0 }];
 
         for (let i = 0; i < workingLegs.length; i++) {
@@ -3091,7 +3328,6 @@
           curX += workingLegs[i].dist * Math.sin(azRad);
           curY += workingLegs[i].dist * Math.cos(azRad);
           cumDist += workingLegs[i].dist;
-          prevPts.push({ x: curX, y: curY });
 
           const ratio = cumDist / totalDist;
           adjPts.push({
@@ -3137,9 +3373,15 @@
           });
         }
 
-        workingLegs = balancedLegs;
-        current = computeTraverseDelta(workingLegs);
-        notes.push(`Auto-balanced closure error (${beforeBalance.toFixed(3)} m -> ${current.err.toFixed(3)} m) via Bowditch rule.`);
+        if (isCleanPolygon(balancedLegs)) {
+          workingLegs = balancedLegs;
+          current = computeTraverseDelta(workingLegs);
+          notes.push(`Auto-balanced closure error (${beforeBalance.toFixed(3)} m -> ${current.err.toFixed(3)} m) via Bowditch rule.`);
+        }
+      } else if (current.err > maxBowditchError) {
+        notes.push(
+          `Skipped Bowditch auto-balancing because the ${current.err.toFixed(3)} m closure gap exceeds ${maxBowditchError.toFixed(2)} m. Review the bearings and distances in the table below.`
+        );
       }
 
       return { legs: workingLegs, error: current.err, notes };
@@ -3211,7 +3453,7 @@
       const segments = splitBoundingClauses(text);
 
       const boundClauseRegex = new RegExp(
-        `\\b(?:(?:bounded|bound)\\s+(?:on|to)|on)\\s+(?:the\\s+)?(${COMPASS_DIRECTION_PATTERN})\\b\\s*(?:side|boundary)?\\.?\\s*(?:,?\\s*along\\s+(?:the\\s+)?(?:lines?|points?)\\s*(?:from\\s+)?(?:point\\s*)?([0-9,\\s\\-toand]+?)\\s*)?(?:\\s*,?\\s*(?:(?:which\\s+)?is\\s+bounded\\s+by|\\bbounded\\s+by\\b|\\bbordered\\s+by\\b|\\badjoined\\s+by\\b|\\badjacent\\s+to\\b|\\badjoining\\b|\\babutting\\b|\\bby\\b|\\bwith\\b|\\bis\\b|\\bof\\b)|\\s*[:,])\\s*(.+)$`,
+        `\\b(?:(?:bounded|bound)\\s+(?:on|to)|on)\\s+(?:the\\s+)?(${COMPASS_DIRECTION_PATTERN})\\b\\s*(?:side|boundary)?\\.?\\s*(?:,?\\s*(?:&|and)\\s+(?:the\\s+)?${COMPASS_DIRECTION_PATTERN}\\b\\s*(?:side|boundary)?\\.?\\s*)*(?:,?\\s*along\\s+(?:the\\s+)?(?:lines?|points?)\\s*(?:from\\s+)?(?:point\\s*)?([0-9,\\s\\-toand]+?)\\s*)?(?:\\s*,?\\s*(?:(?:which\\s+)?is\\s+bounded\\s+by|\\bbounded\\s+by\\b|\\bbordered\\s+by\\b|\\badjoined\\s+by\\b|\\badjacent\\s+to\\b|\\badjoining\\b|\\babutting\\b|\\bby\\b|\\bwith\\b|\\bis\\b|\\bof\\b)|\\s*[:,])\\s*(.+)$`,
         "i"
       );
 
@@ -3545,11 +3787,17 @@
       const tolerance = Math.max(0.05, perimeter * 0.005);
       const closure = computeTraverseDelta(legs).err;
       const area = Math.abs(signedArea);
+      const statedArea = parseStatedArea(document.getElementById("areaInput").value);
       const warnings = (currentState.validationWarnings || []).filter(
         (warning) =>
-          !/^(?:Area check|Source traverse closure|Computed traverse area|Leg \d+ is a likely outlier|Auto-(?:fixed|adjusted|balanced))/i.test(warning)
+          !/^(?:Area check|Source traverse closure|Computed traverse area|Leg \d+ is a likely outlier|Auto-(?:fixed|adjusted|balanced)|Skipped Bowditch|Warning: Polygon edges cross)/i.test(warning)
       );
-      const closureReview = closure > tolerance ? autoRepairLegsForClosure(legs, tolerance) : null;
+      const closureReview = closure > tolerance ? autoRepairLegsForClosure(legs, tolerance, statedArea) : null;
+      if (polygonSelfIntersects(vertices.slice(0, legs.length))) {
+        warnings.push(
+          "Warning: Polygon edges cross (self-intersecting traverse). Check the bearings/quadrants in the Boundary Legs table before exporting."
+        );
+      }
       const suspectLegIndices = closureReview ? extractSuspectLegIndices(closureReview.notes) : [];
       const suspectSet = new Set(suspectLegIndices);
       document.querySelectorAll("#legMappingBody tr").forEach((row, index) => {
@@ -3567,7 +3815,6 @@
           `Leg ${index + 1} is a likely outlier: changing only this leg substantially reduces closure error. Verify it against the source before accepting any repair.`
         );
       });
-      const statedArea = parseStatedArea(document.getElementById("areaInput").value);
       if (statedArea !== null) {
         const differencePercent = (Math.abs(area - statedArea) / statedArea) * 100;
         if (differencePercent > 5) {
@@ -4166,30 +4413,46 @@
           addLocalLine(x, 54.18, x, 57, "BL-FORM-LINES", 3);
           addText(x, 58.2, Number((tick * s).toFixed(2)).toString(), "BL-FORM-TEXT", 3, 1.35);
         });
-        addText(254, 49.9, "I HEREBY CERTIFY THAT THIS PLAN IS PREPARED", "BL-FORM-TEXT", 3, 1.45);
-        addText(254, 45.9, "IN ACCORDANCE WITH THE PROVISIONS OF RA 8560.", "BL-FORM-TEXT", 3, 1.45);
-        addText(198, 40, `Date of Survey: ${metadata.surveyDate}`, "BL-FORM-ATT", 3, 1.45, "ML");
-        addText(254, 28, metadata.geName, "BL-FORM-ATT", 4, 2.1);
-        addText(254, 24.5, "Geodetic Engineer", "BL-FORM-TEXT", 5, 1.6);
-        addText(198, 19.8, `PRC ID No. ${metadata.prcId}   Date ${metadata.prcDate}`, "BL-FORM-ATT", 3, 1.35, "ML");
-        addText(198, 15.8, `PTR No. ${metadata.ptrNo}   Date ${metadata.ptrDate}`, "BL-FORM-ATT", 3, 1.35, "ML");
-        addText(198, 11.8, `TIN No. ${metadata.tin}`, "BL-FORM-ATT", 3, 1.35, "ML");
-        addLocalLine(197, 7.5, 311.5, 7.5, "BL-FORM-LINES", 3);
+        [
+          "I hereby certify that this is a correct plan of the survey made by me personally or",
+          "under my direct supervision in conformity with the provision of RA 8560, as amended,",
+          'otherwise known as "The Geodetic Engineering Act of 1998" and the rules and',
+          "regulations of the Department of Environment and Natural Resources.",
+          "I further certify that this plan accurately indicates the boundaries of the property as",
+          "pointed to me on the ground by the survey claimant or his authorized representative",
+          "and/or based on the available legal and/or official technical documents and that I",
+          "assume full responsibility for the technical correctness of the survey and accuracy of",
+          "the monument setting."
+        ].forEach((line, idx) => addText(198.5, 51.2 - idx * 2.15, line, "BL-FORM-TEXT", 3, 1.12, "ML"));
+        addText(198.5, 31.2, `Date of Survey: ${metadata.surveyDate}`, "BL-FORM-ATT", 3, 1.45, "ML");
+        addLocalLine(218, 22.5, 290, 22.5, "BL-FORM-LINES", 3);
+        addText(254, 24.4, metadata.geName, "BL-FORM-ATT", 4, 2.0);
+        addText(254, 20.6, "Geodetic Engineer", "BL-FORM-TEXT", 5, 1.55);
+        addText(198.5, 16.5, `PRC ID No. : ${metadata.prcId}    Date: ${metadata.prcDate}`, "BL-FORM-ATT", 3, 1.3, "ML");
+        addText(198.5, 13.0, `PTR No.    : ${metadata.ptrNo}    Date: ${metadata.ptrDate}`, "BL-FORM-ATT", 3, 1.3, "ML");
+        addText(198.5, 9.5, `TIN No.    : ${metadata.tin}`, "BL-FORM-ATT", 3, 1.3, "ML");
+        addLocalLine(197, 6.8, 311.5, 6.8, "BL-FORM-LINES", 3);
 
-        addLocalLine(197, -16, 311.5, -16, "BL-FORM-LINES", 3);
-        addLocalLine(197, -18, 311.5, -18, "BL-FORM-LINES", 3);
-        addText(254, -23, "Republic of the Philippines", "BL-FORM-TEXT", 3, 1.7);
-        addText(254, -27, "Department of Environment and Natural Resources", "BL-FORM-TEXT", 3, 1.45);
-        addText(254, -31, metadata.denrRegion, "BL-FORM-ATT", 4, 1.8);
-        addText(254, -35, metadata.office, "BL-FORM-ATT", 4, 1.8);
-        addText(254, -39, "Surveys and Mapping Division", "BL-FORM-TEXT", 3, 1.5);
-        addText(198, -46, "Recommended for approval:", "BL-FORM-TEXT", 3, 1.45, "ML");
-        addText(254, -54, metadata.assistantChief, "BL-FORM-ATT", 4, 1.8);
-        addText(254, -58, metadata.assistantChiefTitle, "BL-FORM-ATT", 3, 1.3);
-        addText(198, -66, "Approved:", "BL-FORM-TEXT", 3, 1.45, "ML");
-        addText(198, -71, "Date Approved:", "BL-FORM-TEXT", 3, 1.35, "ML");
-        addText(254, -79, metadata.chiefName, "BL-FORM-ATT", 4, 1.8);
-        addText(254, -83, metadata.chiefTitle, "BL-FORM-ATT", 3, 1.3);
+        addLocalLine(197, -14.5, 311.5, -14.5, "BL-FORM-LINES", 3);
+        addLocalLine(197, -16.2, 311.5, -16.2, "BL-FORM-LINES", 3);
+        addText(254, -20.5, "Republic of the Philippines", "BL-FORM-TEXT", 3, 1.65);
+        addText(254, -24.0, "Department of Environment and Natural Resources", "BL-FORM-TEXT", 3, 1.4);
+        addText(254, -27.8, metadata.denrRegion, "BL-FORM-ATT", 4, 1.75);
+        addText(254, -31.5, metadata.office, "BL-FORM-ATT", 4, 1.75);
+        addText(254, -35.0, "Surveys and Mapping Division", "BL-FORM-TEXT", 3, 1.45);
+        [
+          "The survey plotted herein is found to be in order as per submitted",
+          "survey returns of the Geodetic Engineer and therefore recommended",
+          "for approval."
+        ].forEach((line, idx) => addText(198.5, -39.5 - idx * 2.3, line, "BL-FORM-TEXT", 3, 1.18, "ML"));
+        addLocalLine(218, -54.8, 290, -54.8, "BL-FORM-LINES", 3);
+        addText(254, -52.8, metadata.assistantChief, "BL-FORM-ATT", 4, 1.75);
+        addText(254, -56.6, metadata.assistantChiefTitle, "BL-FORM-ATT", 3, 1.25);
+        addText(198.5, -61.8, "This approved plan, however, shall not be construed as title to the land.", "BL-FORM-TEXT", 3, 1.15, "ML");
+        addText(198.5, -66.0, "DATE APPROVED: ______________________", "BL-FORM-TEXT", 3, 1.35, "ML");
+        addLocalLine(218, -79.8, 290, -79.8, "BL-FORM-LINES", 3);
+        addText(254, -77.8, metadata.chiefName, "BL-FORM-ATT", 4, 1.75);
+        addText(254, -81.6, metadata.chiefTitle, "BL-FORM-ATT", 3, 1.25);
         addLocalLine(197, -88.7, 311.5, -88.7, "BL-FORM-LINES", 3);
 
         const subTop = -91.8;
@@ -4223,14 +4486,14 @@
     function drawGeGeometryPreview(ctx, geometry, scaleText) {
       const canvas = ctx.canvas;
       const colors = {
-        1: "#d62828", 2: "#d0a800", 3: "#18803b", 4: "#00a8c8",
-        5: "#1649d8", 6: "#c33ca8", 7: "#20242a", 8: "#858585", 9: "#777777"
+        1: "#ff3b30", 2: "#ffd60a", 3: "#22c55e", 4: "#22d3ee",
+        5: "#3b82f6", 6: "#e879f9", 7: "#f8fafc", 8: "#9ca3af", 9: "#cbd5e1"
       };
       const points = [];
       for (const entity of geometry.entities) {
         if (entity.type === "LINE") points.push(entity.a, entity.b);
         else if (entity.type === "POLYLINE") points.push(...entity.points);
-        else if (entity.type === "CIRCLE") {
+        else if (entity.type === "CIRCLE" || entity.type === "ARC") {
           points.push(
             { x: entity.x - entity.radius, y: entity.y - entity.radius },
             { x: entity.x + entity.radius, y: entity.y + entity.radius }
@@ -4261,10 +4524,18 @@
         x: canvas.width / 2 + (point.x - centerX) * scale + previewViewState.panX,
         y: canvas.height / 2 - (point.y - centerY) * scale + previewViewState.panY
       });
-      ctx.fillStyle = "#fff";
+      ctx.fillStyle = "#16191e";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.04)";
+      ctx.lineWidth = 1;
+      for (let gx = ((previewViewState.panX % 36) + 36) % 36; gx < canvas.width; gx += 36) {
+        ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, canvas.height); ctx.stroke();
+      }
+      for (let gy = ((previewViewState.panY % 36) + 36) % 36; gy < canvas.height; gy += 36) {
+        ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(canvas.width, gy); ctx.stroke();
+      }
       for (const entity of geometry.entities) {
-        const color = colors[entity.color] || "#20242a";
+        const color = colors[entity.color] || "#f8fafc";
         ctx.strokeStyle = color;
         ctx.fillStyle = color;
         ctx.lineWidth = entity.layer === "LOT" ? 1.5 : 1;
@@ -4288,6 +4559,14 @@
           ctx.beginPath();
           ctx.arc(center.x, center.y, Math.max(0.7, entity.radius * scale), 0, Math.PI * 2);
           ctx.stroke();
+        } else if (entity.type === "ARC") {
+          const center = toPx(entity);
+          const startRad = -(Number(entity.startAngle) || 0) * Math.PI / 180;
+          const endRad = -(Number(entity.endAngle) || 0) * Math.PI / 180;
+          ctx.setLineDash([]);
+          ctx.beginPath();
+          ctx.arc(center.x, center.y, Math.max(0.7, entity.radius * scale), startRad, endRad, true);
+          ctx.stroke();
         } else if (entity.type === "SOLID") {
           ctx.setLineDash([]);
           ctx.beginPath();
@@ -4303,10 +4582,10 @@
           ctx.translate(p.x, p.y);
           ctx.rotate(-(entity.angle || 0) * Math.PI / 180);
           ctx.font = `${Math.max(1, entity.height * scale)}px Consolas, monospace`;
-          const align = entity.align || "MC";
+          const align = String(entity.align || "MC").toUpperCase();
           ctx.textAlign = align.endsWith("L") ? "left" : align.endsWith("R") ? "right" : "center";
-          ctx.textBaseline = "middle";
-          ctx.fillText(entity.text, 0, 0);
+          ctx.textBaseline = align.startsWith("T") ? "top" : align.startsWith("B") ? "alphabetic" : "middle";
+          ctx.fillText(String(entity.text).replace(/%%d/gi, "°"), 0, 0);
           ctx.restore();
         }
       }
@@ -4354,7 +4633,7 @@
     function buildGeScrFromEntities(geometry) {
       const commands = [
         "_CMDECHO", "0", "_OSMODE", "0", "_ORTHOMODE", "0",
-        "_AUNITS", "4", "_AUPREC", "4", "_LUNITS", "2", "_LUPREC", "4",
+        "_AUNITS", "0", "_AUPREC", "4", "_LUNITS", "2", "_LUPREC", "4",
         "_INSUNITS", "6",
         "-STYLE", "GE_ROMANS", "romans.shx", "0", "1", "0", "N", "N", "N"
       ];
@@ -4378,36 +4657,52 @@
           entity.points.slice(1).forEach((point) =>
             commands.push(`${fmt(point.x)},${fmt(point.y)}`)
           );
-          if (entity.closed) commands.push("C");
-          commands.push("");
+          commands.push(entity.closed ? "C" : "");
         } else if (entity.type === "CIRCLE") {
-          commands.push("_CIRCLE", `${fmt(entity.x)},${fmt(entity.y)}`, fmt(entity.radius), "");
+          commands.push("_CIRCLE", `${fmt(entity.x)},${fmt(entity.y)}`, fmt(entity.radius));
+        } else if (entity.type === "ARC") {
+          const sa = (Number(entity.startAngle) || 0) * Math.PI / 180;
+          const ea = (Number(entity.endAngle) || 0) * Math.PI / 180;
+          const sweep = (((Number(entity.endAngle) || 0) - (Number(entity.startAngle) || 0)) % 360 + 360) % 360;
+          if (sweep < 0.05 || sweep > 359.95) {
+            commands.push("_CIRCLE", `${fmt(entity.x)},${fmt(entity.y)}`, fmt(entity.radius));
+          } else {
+            const sx = entity.x + entity.radius * Math.cos(sa);
+            const sy = entity.y + entity.radius * Math.sin(sa);
+            const ex = entity.x + entity.radius * Math.cos(ea);
+            const ey = entity.y + entity.radius * Math.sin(ea);
+            commands.push("_ARC", "_C", `${fmt(entity.x)},${fmt(entity.y)}`, `${fmt(sx)},${fmt(sy)}`, `${fmt(ex)},${fmt(ey)}`);
+          }
         } else if (entity.type === "SOLID") {
-          const [p1, p2, p3, p4] = entity.points;
-          commands.push(
-            "_SOLID",
-            `${fmt(p1.x)},${fmt(p1.y)}`,
-            `${fmt(p2.x)},${fmt(p2.y)}`,
-            `${fmt(p4.x)},${fmt(p4.y)}`,
-            `${fmt(p3.x)},${fmt(p3.y)}`,
-            ""
-          );
+          const pts = entity.points || [];
+          if (pts.length >= 3) {
+            const p1 = pts[0], p2 = pts[1], p3 = pts[2], p4 = pts[3] || pts[2];
+            commands.push(
+              "_SOLID",
+              `${fmt(p1.x)},${fmt(p1.y)}`,
+              `${fmt(p2.x)},${fmt(p2.y)}`,
+              `${fmt(p4.x)},${fmt(p4.y)}`,
+              `${fmt(p3.x)},${fmt(p3.y)}`,
+              ""
+            );
+          }
         } else if (entity.type === "TEXT") {
-          const alignment = entity.align === "ML" || entity.align === "MR"
-            ? entity.align
-            : "MC";
+          const validAligns = new Set(["TL", "TC", "TR", "ML", "MC", "MR", "BL", "BC", "BR"]);
+          const rawAlign = String(entity.align || "MC").toUpperCase();
+          const alignment = validAligns.has(rawAlign) ? rawAlign : "MC";
           const text = String(entity.text).replace(/[;\r\n]+/g, " ");
+          const cadAngle = ((Number(entity.angle || 0) % 360) + 360) % 360;
           commands.push(
             "_TEXT", "_J", `_${alignment}`,
             `${fmt(entity.x)},${fmt(entity.y)}`,
             Number(entity.height).toFixed(4),
-            Number(entity.angle || 0).toFixed(2),
+            cadAngle.toFixed(2),
             text
           );
         }
         commands.push("_COLOR", "ByLayer");
       }
-      commands.push("_COLOR", "ByLayer", "_CMDECHO", "1", "_ZOOM", "_E", "");
+      commands.push("_COLOR", "ByLayer", "_AUNITS", "4", "_CMDECHO", "1", "_ZOOM", "_E", "");
       return commands.join("\n");
     }
 
@@ -4474,20 +4769,32 @@
             "10", entity.x.toFixed(4), "20", entity.y.toFixed(4), "30", "0",
             "40", entity.radius.toFixed(4), "62", String(entity.color)
           );
-        } else if (entity.type === "SOLID") {
-          const [p1, p2, p3, p4] = entity.points;
+        } else if (entity.type === "ARC") {
           push(
-            "0", "SOLID", "8", entity.layer,
-            "10", p1.x.toFixed(4), "20", p1.y.toFixed(4), "30", "0",
-            "11", p2.x.toFixed(4), "21", p2.y.toFixed(4), "31", "0",
-            "12", p4.x.toFixed(4), "22", p4.y.toFixed(4), "32", "0",
-            "13", p3.x.toFixed(4), "23", p3.y.toFixed(4), "33", "0",
+            "0", "ARC", "8", entity.layer,
+            "10", entity.x.toFixed(4), "20", entity.y.toFixed(4), "30", "0",
+            "40", entity.radius.toFixed(4),
+            "50", Number(entity.startAngle || 0).toFixed(3),
+            "51", Number(entity.endAngle || 0).toFixed(3),
             "62", String(entity.color)
           );
+        } else if (entity.type === "SOLID") {
+          const pts = entity.points || [];
+          if (pts.length >= 3) {
+            const p1 = pts[0], p2 = pts[1], p3 = pts[2], p4 = pts[3] || pts[2];
+            push(
+              "0", "SOLID", "8", entity.layer,
+              "10", p1.x.toFixed(4), "20", p1.y.toFixed(4), "30", "0",
+              "11", p2.x.toFixed(4), "21", p2.y.toFixed(4), "31", "0",
+              "12", p4.x.toFixed(4), "22", p4.y.toFixed(4), "32", "0",
+              "13", p3.x.toFixed(4), "23", p3.y.toFixed(4), "33", "0",
+              "62", String(entity.color)
+            );
+          }
         } else if (entity.type === "TEXT") {
-          const align = entity.align || "MC";
+          const align = String(entity.align || "MC").toUpperCase();
           const horizontal = align.endsWith("L") ? "0" : align.endsWith("R") ? "2" : "1";
-          const vertical = align.startsWith("M") ? "2" : "0";
+          const vertical = align.startsWith("T") ? "3" : align.startsWith("M") ? "2" : "1";
           const text = String(entity.text).replace(/[\r\n]+/g, " ");
           push(
             "0", "TEXT", "8", entity.layer,
@@ -4735,7 +5042,7 @@
     function isNonPlottableTaxDeclaration(text) {
       if (!/TAX DECLARATION OF REAL PROPERTY/i.test(text)) return false;
       const bearings = text.match(
-        /\b[NS]\s*\.?\s*\d{1,3}\s*(?:deg(?:rees?)?\.?|°)\s*\d{0,2}\s*['\u2032]?\s*\d{0,2}\s*["\u2033]?\s*[EW]\b/gi
+        /\b(?:[NS]\s*\.?\s*\d{1,2}\s*(?:(?:deg(?:rees?)?\.?|d\.?|°|º)\s*\d{0,2}\s*['\u2032`´]?\s*\d{0,2}\s*["\u2033]?|[-:]\s*\d{1,2}(?:\s*[-:]\s*\d{1,2})?|\s+\d{1,2}(?:\s+\d{1,2})?)\s*[EW]|DUE\s+(?:NORTH|SOUTH|EAST|WEST))\b/gi
       ) || [];
       return bearings.length < 3;
     }
@@ -4781,13 +5088,17 @@
 
       const parsed = parseLandTitle(raw);
       let legs = parsed.legs;
-      const warnings = [...parsed.warnings, ...scanIntegrityWarnings];
+      const warnings = [...new Set([...parsed.warnings, ...scanIntegrityWarnings])];
       const warningsBox = document.getElementById("warningsBox");
 
       if (!legs.length) {
         currentState = { legs: [], vertices: [], edgeNormals: [], legAdjoining: [] };
-        document.getElementById("extractedMeta").textContent =
-          "No boundary legs were found in the current text. Review the scan before plotting.";
+        const looksLikePageOneOnly =
+          / (?:Continued\s+on\s+next\s+page|IT\s+IS\s+HEREBY\s+CERTIFIED|TRANSFER\s+CERTIFICATE\s+OF\s+TITLE) /i.test(raw) &&
+          !/ (?:BOUNDARIES\s*:|LINE\s*\|?\s*BEARING|thence )/i.test(raw);
+        document.getElementById("extractedMeta").textContent = looksLikePageOneOnly
+          ? "Page 1 metadata detected (no bearings or distances on this page). Upload Page 1 & Page 2 together, or scan Page 2 with 'Append this Deep Read' checked."
+          : "No boundary legs were found in the current text. Review the scan or paste the bearing/distance lines before plotting.";
         warningsBox.textContent = warnings.join("\n");
         document.getElementById("legMappingBody").innerHTML = "";
         document.getElementById("scrOutput").textContent = "";
@@ -4819,22 +5130,9 @@
       let activeClosureError = initialClosure;
       let suspectLegIndices = [];
       warnings.push(...validateLegSequence(legs));
-      if (statedArea !== null) {
-        const areaDifference = Math.abs(sourceArea - statedArea);
-        const areaDifferencePercent = (areaDifference / statedArea) * 100;
-        if (areaDifferencePercent > 5) {
-          warnings.push(
-            `Area check: plotted polygon is ${sourceArea.toFixed(1)} sq. m. vs. stated ${statedArea} sq. m. (${areaDifferencePercent.toFixed(1)}% difference) — check overtyped or misread legs.`
-          );
-        } else {
-          warnings.push(
-            `Area check OK: plotted ${sourceArea.toFixed(1)} sq. m. matches stated ${statedArea} sq. m. (${areaDifferencePercent.toFixed(1)}% difference).`
-          );
-        }
-      }
       if (initialClosure > closureTolerance) {
         warnings.push(`Source traverse closure differs by ${initialClosure.toFixed(3)} m (review threshold ${closureTolerance.toFixed(3)} m).`);
-        const closureReview = autoRepairLegsForClosure(legs, closureTolerance);
+        const closureReview = autoRepairLegsForClosure(legs, closureTolerance, statedArea);
         suspectLegIndices = extractSuspectLegIndices(closureReview.notes);
         suspectLegIndices.forEach((index) => {
           warnings.push(
@@ -4848,10 +5146,25 @@
         }
       }
 
+      const plottedArea = computeTraverseArea(legs);
+      if (statedArea !== null) {
+        const areaDifference = Math.abs(plottedArea - statedArea);
+        const areaDifferencePercent = (areaDifference / statedArea) * 100;
+        if (areaDifferencePercent > 5) {
+          warnings.push(
+            `Area check: plotted polygon is ${plottedArea.toFixed(1)} sq. m. vs. stated ${statedArea} sq. m. (${areaDifferencePercent.toFixed(1)}% difference) — check overtyped or misread legs.`
+          );
+        } else {
+          warnings.push(
+            `Area check OK: plotted ${plottedArea.toFixed(1)} sq. m. matches stated ${statedArea} sq. m. (${areaDifferencePercent.toFixed(1)}% difference).`
+          );
+        }
+      }
+
       warningsBox.textContent = warnings.join("\n");
       renderClosureDiagnostics(parsed.legs, legs);
       document.getElementById("closureInfo").textContent =
-        `${legs.length} legs | Source closure: ${initialClosure.toFixed(3)} m | Plotted closure: ${activeClosureError.toFixed(3)} m | Computed area: ${sourceArea.toFixed(2)} sq. m.`;
+        `${legs.length} legs | Source closure: ${initialClosure.toFixed(3)} m | Plotted closure: ${activeClosureError.toFixed(3)} m | Computed area: ${plottedArea.toFixed(2)} sq. m.`;
 
       if (initialClosure > maximumClosureError && !allowOverride && !autoFixClosure) {
         warnings.push(`Closure error exceeds ${maximumClosureError.toFixed(3)} m.`);
@@ -4875,6 +5188,12 @@
       }
 
       const polygonPts = vertices.slice(0, legs.length);
+      if (polygonSelfIntersects(polygonPts)) {
+        warnings.push(
+          "Warning: Polygon edges cross (self-intersecting traverse). Check the bearings/quadrants in the Boundary Legs table before exporting."
+        );
+        warningsBox.textContent = warnings.join("\n");
+      }
       const signedArea = computeSignedArea(polygonPts);
       const orientSign = signedArea >= 0 ? 1 : -1;
 
@@ -4919,7 +5238,7 @@
         `Lot Name: ${lotTitle}`,
         `Plan Ref: ${planRef || "(none)"}`,
         `Area: ${areaLabel || "(none)"}`,
-        `Computed Area: ${sourceArea.toFixed(2)} sq. m.`,
+        `Computed Area: ${plottedArea.toFixed(2)} sq. m.`,
         `Adjoining labels: ${statedCount} stated, ${legs.length} sides`
       ].join(" | ");
 
@@ -5072,11 +5391,11 @@
 
       function segmentClearOfPolygon(segment, incidentEdges = new Set()) {
         const [start, end] = segment;
-        const midpoint = {
-          x: (start.x + end.x) / 2,
-          y: (start.y + end.y) / 2
-        };
-        if (pointInPolygon(midpoint.x, midpoint.y, polygonPts)) return false;
+        for (const t of [0, 0.15, 0.35, 0.5, 0.65, 0.85, 1]) {
+          const px = start.x + (end.x - start.x) * t;
+          const py = start.y + (end.y - start.y) * t;
+          if (pointInPolygon(px, py, polygonPts)) return false;
+        }
         for (let edgeIndex = 0; edgeIndex < polygonPts.length; edgeIndex++) {
           if (incidentEdges.has(edgeIndex)) continue;
           if (segmentsIntersect(
@@ -5156,15 +5475,17 @@
           previousEdge.dy * currentEdge.dx;
         const previousIsRoad = isRoadFeature(previousName);
         const currentIsRoad = isRoadFeature(currentName);
+        // Only draw adjacent lot divider lines at outward (convex) corners or straight-line boundary splits — never inside inward (concave/reflex) corners.
+        const isStraight = straightDot > 0.96;
+        if (!isStraight && cross * winding < 0) continue;
+
         let directions;
-        if (straightDot > 0.96) {
+        if (isStraight) {
           directions = [dirBisector];
         } else if (previousIsRoad && !currentIsRoad) {
           directions = [dirPrev, dirBisector];
         } else if (currentIsRoad && !previousIsRoad) {
           directions = [dirCurr, dirBisector];
-        } else if (cross * winding < 0) {
-          directions = [dirBisector, dirPrev, dirCurr];
         } else {
           directions = [dirPrev, dirCurr, dirBisector];
         }
@@ -5247,12 +5568,7 @@
             x: first.start.x - edge.dx / edge.len * dividerLength,
             y: first.start.y - edge.dy / edge.len * dividerLength
           };
-          const incidents = new Set([
-            first.index,
-            (first.index - 1 + legs.length) % legs.length,
-            (first.index + 1) % legs.length
-          ]);
-          if (segmentClearOfPolygon([extendedStart, first.start], incidents)) {
+          if (segmentClearOfPolygon([extendedStart, first.start])) {
             first.start = extendedStart;
           }
         }
@@ -5262,24 +5578,15 @@
             x: last.end.x + edge.dx / edge.len * dividerLength,
             y: last.end.y + edge.dy / edge.len * dividerLength
           };
-          const incidents = new Set([
-            last.index,
-            (last.index - 1 + legs.length) % legs.length,
-            (last.index + 1) % legs.length
-          ]);
-          if (segmentClearOfPolygon([last.end, extendedEnd], incidents)) {
+          if (segmentClearOfPolygon([last.end, extendedEnd])) {
             last.end = extendedEnd;
           }
         }
 
         for (const offsetSegment of offsetSegments) {
-          const incidentEdges = new Set([
-            offsetSegment.index,
-            (offsetSegment.index - 1 + legs.length) % legs.length,
-            (offsetSegment.index + 1) % legs.length
-          ]);
           const segment = [offsetSegment.start, offsetSegment.end];
-          if (!segmentClearOfPolygon(segment, incidentEdges)) continue;
+          const segLen = Math.hypot(segment[1].x - segment[0].x, segment[1].y - segment[0].y);
+          if (segLen < 0.5 || !segmentClearOfPolygon(segment)) continue;
           roadSegments.push(segment);
           roadSegmentOwners.set(segment, run);
         }
@@ -5352,6 +5659,25 @@
         );
       }
 
+      function clampAdjoiningLabelToEdge(lbl) {
+        if (!lbl || !lbl.isAdjoining || !Number.isInteger(lbl.edgeIndex)) return;
+        const edge = edgeNormals[lbl.edgeIndex];
+        if (!edge) return;
+        const tx = edge.dx / edge.len;
+        const ty = edge.dy / edge.len;
+        const nx = lbl.outNx;
+        const ny = lbl.outNy;
+        const relX = lbl.x - lbl.anchorX;
+        const relY = lbl.y - lbl.anchorY;
+        const maxAlong = Math.max(0.5, edge.len * 0.42);
+        const along = Math.max(-maxAlong, Math.min(maxAlong, relX * tx + relY * ty));
+        const minOut = lbl.isRoadAdjoining ? Math.max(1.2, lbl.height * 0.9) : Math.max(0.6, lbl.height * 0.9);
+        const maxOut = lbl.isRoadAdjoining ? Math.max(roadWidth - 0.6, 4.4) : Math.max(6, lbl.height * 4.5 + offset * 1.5);
+        const out = Math.max(minOut, Math.min(maxOut, relX * nx + relY * ny));
+        lbl.x = lbl.anchorX + tx * along + nx * out;
+        lbl.y = lbl.anchorY + ty * along + ny * out;
+      }
+
       function shiftLabelAlongEdge(lbl, awayFrom, distance) {
         const edge = edgeNormals[lbl.edgeIndex];
         const tx = edge.dx / edge.len;
@@ -5360,6 +5686,7 @@
         const sign = projection < 0 ? -1 : 1;
         lbl.x += tx * sign * distance;
         lbl.y += ty * sign * distance;
+        clampAdjoiningLabelToEdge(lbl);
       }
 
       function moveLabelOffDivider(lbl) {
@@ -5528,59 +5855,117 @@
           });
         }
 
+        const textHeightRatio = parsePositiveNumber(document.getElementById("textHeight").value, 0.9) / 0.9;
         const adjHeight = geLmb
-          ? 2 * geScale
-          : Math.max(0.15, Number((h * 0.85).toFixed(2)));
+          ? Math.max(1.8 * geScale, 3.2 * geScale * textHeightRatio * scaleFactor)
+          : Math.max(0.3, Number((h * 1.35).toFixed(2)));
         for (const run of runs) {
-          let longestIdx = run.indices[0];
-          for (const idx of run.indices) {
-            if (edgeNormals[idx].len > edgeNormals[longestIdx].len) {
-              longestIdx = idx;
-            }
-          }
-
-          const bestA = vertices[longestIdx];
-          const bestB = vertices[longestIdx + 1];
-          const bestEdge = edgeNormals[longestIdx];
-          const midX = (bestA.x + bestB.x) / 2;
-          const midY = (bestA.y + bestB.y) / 2;
-          let outNx = bestEdge.nx;
-          let outNy = bestEdge.ny;
-
-          const angle = readableParallelAngleDeg(bestB.x - bestA.x, bestB.y - bestA.y);
           const adjText = cleanCadText(run.label, "ADJOINING_LOT");
-          const baseOutDistance = Math.max(offset * 1.9, adjHeight * 2.5) + clearanceBoost;
           const textLines = splitAdjoiningLabelLines(adjText);
-          let fittedAdjHeight = Math.min(
-            adjHeight,
-            (bestEdge.len * 0.85) / Math.max(adjText.length * 0.68, 1)
-          );
           const isRoad = isRoadFeature(run.label);
-          if (isRoad) {
-            fittedAdjHeight = Math.min(
-              fittedAdjHeight,
-              (roadWidth / 2 - 0.18) / (0.58 * 1.15)
+
+          // Prefer explicitly stated edges over borrowed ones, then longest edges first.
+          const candidateEdgeIndices = [...run.indices].sort((leftIdx, rightIdx) => {
+            const leftStated = Boolean(legAdjoining[leftIdx] && legAdjoining[leftIdx] !== UNSTATED_ADJOINING_LABEL);
+            const rightStated = Boolean(legAdjoining[rightIdx] && legAdjoining[rightIdx] !== UNSTATED_ADJOINING_LABEL);
+            if (leftStated !== rightStated) return Number(rightStated) - Number(leftStated);
+            return edgeNormals[rightIdx].len - edgeNormals[leftIdx].len;
+          });
+
+          let chosenPlacement = null;
+          for (const edgeIdx of candidateEdgeIndices) {
+            const edgeA = vertices[edgeIdx];
+            const edgeB = vertices[edgeIdx + 1];
+            const edge = edgeNormals[edgeIdx];
+            const midX = (edgeA.x + edgeB.x) / 2;
+            const midY = (edgeA.y + edgeB.y) / 2;
+            const tx = edge.dx / edge.len;
+            const ty = edge.dy / edge.len;
+            const outNx = edge.nx;
+            const outNy = edge.ny;
+            const angle = readableParallelAngleDeg(edge.dx, edge.dy);
+
+            let baseFittedHeight = Math.max(
+              Math.min(adjHeight, Math.max(0.45, adjHeight * 0.65)),
+              Math.min(
+                adjHeight,
+                (edge.len * 1.45) / Math.max(adjText.length * 0.68, 1)
+              )
             );
+            if (isRoad) {
+              baseFittedHeight = Math.min(
+                baseFittedHeight,
+                (roadWidth / 2 - 0.15) / (0.58 * 1.05)
+              );
+            }
+            const snugOutDistance = isRoad
+              ? 2.5
+              : Math.max(baseFittedHeight * 1.85, Math.min(offset, baseFittedHeight * 2.8)) + clearanceBoost;
+
+            // Never flip outNx/outNy inward: search along the true outward side & edge tangent for a clean fit (for roads too).
+            const outMultipliers = isRoad ? [1.0, 0.85, 1.15] : [1.0, 1.35, 1.75, 2.2];
+            for (const hScale of [1.0, 0.9, 0.78, 0.68]) {
+              const tryHeight = Math.max(0.35, baseFittedHeight * hScale);
+              for (const outMult of outMultipliers) {
+                const tryOut = isRoad
+                  ? Math.max(tryHeight * 0.95, Math.min(roadWidth - tryHeight * 0.7, snugOutDistance * outMult))
+                  : Math.max(tryHeight * 1.8, snugOutDistance * outMult);
+                for (const slide of [0, 0.12, -0.12, 0.24, -0.24, 0.35, -0.35]) {
+                  const px = midX + tx * (edge.len * slide) + outNx * tryOut;
+                  const py = midY + ty * (edge.len * slide) + outNy * tryOut;
+                  const probe = { x: px, y: py, height: tryHeight, angle, text: adjText, textLines };
+                  if (!labelHitsPolygon(probe, polygonPts, 1.15)) {
+                    chosenPlacement = {
+                      x: px,
+                      y: py,
+                      height: tryHeight,
+                      angle,
+                      anchorX: midX,
+                      anchorY: midY,
+                      outNx,
+                      outNy,
+                      edgeIndex: edgeIdx
+                    };
+                    break;
+                  }
+                }
+                if (chosenPlacement) break;
+              }
+              if (chosenPlacement) break;
+            }
+            if (chosenPlacement) break;
           }
-          const labelOffset = isRoad ? 2.5 : baseOutDistance;
-          const probeLabel = {
-            x: midX + outNx * labelOffset,
-            y: midY + outNy * labelOffset,
-            height: fittedAdjHeight,
-            angle,
-            text: adjText,
-            textLines
-          };
-          if (!isRoad && labelHitsPolygon(probeLabel, polygonPts, 1.15)) {
-            outNx = -outNx;
-            outNy = -outNy;
+
+          if (!chosenPlacement) {
+            const fallbackIdx = candidateEdgeIndices[0];
+            const fallbackA = vertices[fallbackIdx];
+            const fallbackB = vertices[fallbackIdx + 1];
+            const fallbackEdge = edgeNormals[fallbackIdx];
+            const midX = (fallbackA.x + fallbackB.x) / 2;
+            const midY = (fallbackA.y + fallbackB.y) / 2;
+            const fallbackHeight = Math.max(
+              Math.min(adjHeight, Math.max(0.45, adjHeight * 0.65)),
+              Math.min(adjHeight, (fallbackEdge.len * 1.45) / Math.max(adjText.length * 0.68, 1))
+            );
+            const fallbackOut = Math.max(fallbackHeight * 1.85, Math.min(offset, fallbackHeight * 2.8)) + clearanceBoost;
+            chosenPlacement = {
+              x: midX + fallbackEdge.nx * fallbackOut,
+              y: midY + fallbackEdge.ny * fallbackOut,
+              height: fallbackHeight,
+              angle: readableParallelAngleDeg(fallbackEdge.dx, fallbackEdge.dy),
+              anchorX: midX,
+              anchorY: midY,
+              outNx: fallbackEdge.nx,
+              outNy: fallbackEdge.ny,
+              edgeIndex: fallbackIdx
+            };
           }
 
           list.push({
-            x: midX + outNx * labelOffset,
-            y: midY + outNy * labelOffset,
-            height: fittedAdjHeight,
-            angle,
+            x: chosenPlacement.x,
+            y: chosenPlacement.y,
+            height: chosenPlacement.height,
+            angle: chosenPlacement.angle,
             text: adjText,
             textLines,
             isPoint: false,
@@ -5588,11 +5973,11 @@
             colorCode: "2",
             isAdjoining: true,
             isRoadAdjoining: isRoad,
-            anchorX: midX,
-            anchorY: midY,
-            outNx,
-            outNy,
-            edgeIndex: longestIdx,
+            anchorX: chosenPlacement.anchorX,
+            anchorY: chosenPlacement.anchorY,
+            outNx: chosenPlacement.outNx,
+            outNy: chosenPlacement.outNy,
+            edgeIndex: chosenPlacement.edgeIndex,
             runIndices: run.indices
           });
         }
@@ -5716,6 +6101,9 @@
         }
         const lineStep = fittedInsideHeight * 1.85;
 
+        if (!(fittedInsideHeight > 0)) {
+          fittedInsideHeight = Math.max(0.22, Number((insideHeight * 0.55).toFixed(3)));
+        }
         if (fittedInsideHeight > 0) {
           insideTexts.forEach((txt, idx) => {
             const yOffset = ((insideTexts.length - 1) / 2 - idx) * lineStep;
@@ -5880,9 +6268,9 @@
               const minusHits = labelHitsPolygon(minusProbe, polygonPts, 1.05);
               let resolved = plusProbe;
               const labelCenterInside = pointInPolygon(lbl.x, lbl.y, polygonPts);
-              if (!labelCenterInside && plusHits && !minusHits) {
+              if (!lbl.isAdjoining && !labelCenterInside && plusHits && !minusHits) {
                 resolved = minusProbe;
-              } else if (!labelCenterInside && plusHits && minusHits) {
+              } else if (!lbl.isAdjoining && !labelCenterInside && plusHits && minusHits) {
                 const plusInside = pointInPolygon(plusProbe.x, plusProbe.y, polygonPts);
                 const minusInside = pointInPolygon(minusProbe.x, minusProbe.y, polygonPts);
                 if (plusInside && !minusInside) resolved = minusProbe;
@@ -5904,8 +6292,10 @@
               }
               lbl.x = resolved.x;
               lbl.y = resolved.y;
+              clampAdjoiningLabelToEdge(lbl);
               moved = true;
             }
+            if (lbl.isAdjoining) clampAdjoiningLabelToEdge(lbl);
           }
 
           if (!moved) break;
@@ -6028,6 +6418,9 @@
         document.getElementById("scrOutput").textContent = buildGeScrFromEntities(geometry);
         currentState.drawing = drawing;
         drawPreview(drawing, scaleText);
+        if (outputMode === "ge_sheet") {
+          syncOfficialGeSheetFromServer(drawing, scaleDenominator, scaleText);
+        }
         return;
       }
       const scr = ["_OSMODE", "0"];
@@ -6587,6 +6980,69 @@
       return standards.includes(preferredScale) && fits(preferredScale)
         ? preferredScale
         : standards.find(fits) || null;
+    }
+
+    function buildGeTemplatePayload(drawing, scaleDenominator) {
+      return {
+        drawing: {
+          vertices: drawing.vertices,
+          labels: drawing.labels,
+          adjacentSegments: drawing.adjacentSegments,
+          roadSegments: drawing.roadSegments,
+          centerSegments: drawing.centerSegments
+        },
+        legs: currentState.legs,
+        metadata: geMetadataValues(),
+        tie: currentState.tie || null,
+        titleNo: (currentState.meta && currentState.meta.titleNo) || "",
+        lotTitle: document.getElementById("lotTitleInput").value.trim() || "LOT_1",
+        planRef: document.getElementById("planRefInput").value.trim(),
+        areaLabel: document.getElementById("areaInput").value.trim(),
+        computedArea: computeTraverseArea(currentState.legs),
+        scale: Number(scaleDenominator) || 100,
+        includeTechnicalTable: document.getElementById("showTitleBlock").checked
+      };
+    }
+
+    async function syncOfficialGeSheetFromServer(drawing, scaleDenominator, scaleText) {
+      const payload = buildGeTemplatePayload(drawing, scaleDenominator);
+      const cacheKey = JSON.stringify(payload);
+      const scaleWarning = document.getElementById("geScaleWarning");
+      if (geTemplateGeometryCache.key === cacheKey && geTemplateGeometryCache.geometry) {
+        const cached = geTemplateGeometryCache.geometry;
+        drawing.geGeometry = cached;
+        document.getElementById("scrOutput").textContent = buildGeScrFromEntities(cached);
+        drawPreview(drawing, `1:${cached.scale || scaleDenominator}`);
+        return;
+      }
+      const reqId = ++geTemplateRequestSeq;
+      try {
+        const response = await fetch(GE_SHEET_GEOMETRY_API_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: cacheKey
+        });
+        if (!response.ok) {
+          const err = await response.json().catch(() => ({}));
+          throw new Error(err.error || `HTTP ${response.status}`);
+        }
+        const officialGeometry = await response.json();
+        if (reqId !== geTemplateRequestSeq || currentState.drawing !== drawing) return;
+        if (!officialGeometry || !Array.isArray(officialGeometry.entities) || !officialGeometry.entities.length) return;
+        geTemplateGeometryCache = { key: cacheKey, geometry: officialGeometry };
+        drawing.geGeometry = officialGeometry;
+        document.getElementById("scrOutput").textContent = buildGeScrFromEntities(officialGeometry);
+        drawPreview(drawing, `1:${officialGeometry.scale || scaleDenominator}`);
+        if (scaleWarning && !scaleWarning.textContent) {
+          scaleWarning.textContent = "Loaded exact official GE sheet from template_lmb.dxf.";
+        }
+      } catch (error) {
+        if (reqId !== geTemplateRequestSeq) return;
+        if (scaleWarning && !scaleWarning.textContent) {
+          scaleWarning.textContent =
+            "Showing built-in LMB Form C-1A layout (start py -3.11 scan_title.py --serve with template_lmb.dxf for the exact CAD template).";
+        }
+      }
     }
 
     async function downloadGeDxf() {
