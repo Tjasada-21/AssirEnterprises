@@ -34,7 +34,7 @@ ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp"}
 OLLAMA_CHAT_URL = "http://127.0.0.1:11434/api/chat"
 OLLAMA_TAGS_URL = "http://127.0.0.1:11434/api/tags"
 VISION_MODEL = "qwen2.5vl:3b"
-MAX_VISION_IMAGE_EDGE = 1600
+MAX_VISION_IMAGE_EDGE = 1536
 _OCR_ENGINE: RapidOCR | None = None
 _OCR_DEBUG = os.environ.get("TITLE_OCR_DEBUG", "").lower() in {"1", "true", "yes"}
 if _OCR_DEBUG:
@@ -42,7 +42,7 @@ if _OCR_DEBUG:
 _TITLE_WORDS = frozenset(
     """
     ADJOINING ADJACENT ADJUDICATION AFFIDAVIT ALONG ANNOTATED ANNOTATION
-    APPURTENANT APPROVED AREA ASSIGNMENT AUTHORITY BARANGAY BEGINNING BLOCK
+    APPURTENANT APPROVED AREA ASSIGNMENT AUTHORITY BARANGAY BARRIO BEGINNING BLOCK
     BOUNDARIES BOUNDARY BOUNDED BUILDING CADASTRAL CANCELLED CAVEAT CERTIFICATE
     CERTIFIED CITY CLAIM COMMENCING CONDOMINIUM CONTAINING CONTRACT CONVEYANCE
     ADDRESS ABOVE ADJOINING ATTY BELOW CITIZENS CONC CONCERNED CONTINUED
@@ -414,7 +414,7 @@ _PHRASE_REPAIRS = (
 )
 _PLACE_NAME_PATTERNS = (
     re.compile(
-        r"\b(?:BARANGAY|BRGY\.?|MUNICIPALITY|CITY|PROVINCE|POBLACION|SITIO|PUROK|VILLAGE)"
+        r"\b(?:BARANGAY|BRGY\.?|BARRIO|BO\.?|DISTRICT|DIST\.?|MUNICIPALITY|CITY|PROVINCE|POBLACION|SITIO|PUROK|VILLAGE)"
         r"\s*(?:,\s*|\s+)(?:OF\s+)?([A-Z][A-Z .'-]*?)"
         r"(?=\s+\b(?:MUNICIPALITY|CITY|PROVINCE)\b|[,;.\n]|$)",
         re.IGNORECASE,
@@ -828,7 +828,7 @@ def _strip_scan_artifacts(text: str) -> str:
     text = _strip_markdown_formatting(text)
     text = text.translate(_FULLWIDTH_TRANSLATION)
     text = re.sub(
-        r"\b((?:PCS|PSD|CAD|PLS|PSU|FLS))\s*-\s*\r?\n\s*(?=\d)",
+        r"\b((?:PCS|PSD|BSD|CSD|CAD|PLS|PSU|FLS))\s*-\s*\r?\n\s*(?=[A-Z]?\d)",
         r"\1-",
         text,
         flags=re.IGNORECASE,
@@ -855,20 +855,31 @@ def _strip_markdown_formatting(text: str) -> str:
 
 
 def _dedupe_ocr_lines(text: str) -> str:
-    """Keep one copy of a line the scanner (or two variants) reported twice."""
-    seen: set[str] = set()
+    # Drop consecutive duplicates and repeated boilerplate without deleting valid repeated legs or distances.
+    measure_re = re.compile(
+        r"(?:\bthence\b|\b\d{1,3}\s*[-–—]\s*\d{1,3}\b|"
+        r"\b[NS]\.?\s*\d{1,2}\s*(?:deg|°|º|d|[-:])|"
+        r"\b\d+(?:\.\d+)?\s*(?:m\.?|mts?\.?|meters?)\b|"
+        r"^\s*\d+(?:\.\d+)?\s*$)",
+        re.IGNORECASE,
+    )
+    seen_non_measure: set[str] = set()
     kept: list[str] = []
+    prev_key = ""
     for line in text.splitlines():
-        stripped = line.strip()
-        if not stripped:
+        key = re.sub(r"[^a-z0-9]+", " ", line.lower()).strip()
+        if not key:
             continue
-        key = re.sub(r"[^a-z0-9]+", " ", stripped.lower()).strip()
-        if not key or key in seen:
+        if key == prev_key:
             continue
-        seen.add(key)
-        kept.append(stripped)
+        is_measure = bool(measure_re.search(line))
+        if not is_measure and key in seen_non_measure:
+            continue
+        if not is_measure:
+            seen_non_measure.add(key)
+        prev_key = key
+        kept.append(line.strip())
     return "\n".join(kept)
-
 
 def correct_title_ocr_text(text: str) -> str:
     text = _strip_scan_artifacts(text)
@@ -999,15 +1010,16 @@ _BOUNDING_CLAUSE_START_RE = re.compile(
     re.IGNORECASE,
 )
 _THENCE_LEG_RE = re.compile(
-    r"\b(?:thence|thereafter|next|finally|lastly|then|following)\s+"
-    r"(?P<ns>[NS])\.?\s*(?P<deg>\d{1,2})\s*(?:(?:deg(?:rees?)?\.?|d\.?|°|º)\s*)?"
-    r"(?:(?P<minutes>\d{1,2}(?:\.\d+)?)\s*(?:['′]|min(?:utes?)?\.?)?\s*)?"
+    r"\b(?:thence|thereafter|next|finally|lastly|then|following)\s*,?\s*"
+    r"(?:along\s+[^,;]{1,40},?\s*)?"
+    r"(?P<ns>[NS])\.?\s*(?P<deg>\d{1,2})\s*(?:(?:deg(?:rees?)?\.?|d\.?|°|º|o(?=\s|\d))\s*|[-:]\s*)?"
+    r"(?:(?P<minutes>\d{1,2}(?:\.\d+)?)\s*(?:['′`´]|min(?:utes?)?\.?)?\s*(?:[-:]\s*)?)?"
     r"(?:(?P<seconds>\d{1,2}(?:\.\d+)?)\s*(?:[\"″]|sec(?:onds?)?\.?)?\s*)?"
     r"(?P<ew>[EW])\.?\s*,?\s*"
     r"(?:(?:for\s+)?(?:a\s+)?distance\s+of\s+)?"
-    r"(?P<distance>(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*"
-    r"(?:meters?|metres?|mts?\.?|mtrs?\.?|m\.?)(?![A-Z])"
-    r"(?:\s*,?\s*more\s+or\s+less\s*,?)?"
+    r"(?P<distance>(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)"
+    r"(?:\s*(?:meters?|metres?|mts?\.?|mtrs?\.?|m\.?)(?![A-Z]))?"
+    r"(?:\s*,?\s*(?:more\s+or\s+less|along\s+[^,;]{1,40})\s*,?)*"
     r"(?:\s+to\s+(?P<target>(?:the\s+)?(?:point|corner|cor\.?|pt\.?)\s*(?:marked\s*)?(?:of\s+)?(?:the\s+)?(?:beginning|[\"'\u201c\u201d]?\s*\d+[\"'\u201c\u201d]?)))?",
     re.IGNORECASE,
 )
@@ -1261,6 +1273,19 @@ _ETITLE_LINE_ID_RE = re.compile(
     r"(?P<start>\d{1,3})\s*(?:[-–—]|to|\|)\s*(?P<end>\d{1,3})\s*\|?\s*(?P<body>.*)$",
     re.IGNORECASE,
 )
+_ETITLE_BOUNDARY_ID_RE = re.compile(
+    r"^\s*\|?\s*(?:(?:LINES?|CORNERS?|COR\.?|PT\.?)\s*)?"
+    r"(?P<points>\d{1,3}(?:\s*(?:[-–—]|to)\s*\d{1,3})+)\s*\|?\s*(?P<body>.*)$",
+    re.IGNORECASE,
+)
+_ETITLE_DIR_TOKEN = (
+    r"(?:NORTH\s*[- ]?\s*WEST|NORTH\s*[- ]?\s*EAST|SOUTH\s*[- ]?\s*WEST|SOUTH\s*[- ]?\s*EAST|"
+    r"NORTHWEST|NORTHEAST|SOUTHWEST|SOUTHEAST|NORTH|SOUTH|EAST|WEST|NW|NE|SW|SE|N|S|E|W)"
+)
+_ETITLE_DIR_PREFIX_RE = re.compile(
+    rf"^(?P<dirs>{_ETITLE_DIR_TOKEN}\.?(?:\s*(?:,|&|/|AND)\s*{_ETITLE_DIR_TOKEN}\.?)*)\s+(?P<adj>.+)$",
+    re.IGNORECASE,
+)
 _MD_TABLE_SEP_RE = re.compile(r"^\s*\|?(?:\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?\s*$")
 _TABULAR_HEADER_RE = re.compile(
     r"\b(?:LINES?|CORNERS?|COURSES?|FROM\s*\|?\s*TO)\s*\|?\s*BEARINGS?\s*\|?\s*DISTANCES?(?:\s*\([^)]*\))?",
@@ -1270,7 +1295,7 @@ _TABULAR_HEADER_RE = re.compile(
 
 def _join_plan_number_wraps(text: str) -> str:
     return re.sub(
-        r"\b((?:PCS|PSD|BSD|CAD|PLS|PSU|FLS))\s*-\s*\r?\n\s*(?=\d)",
+        r"\b((?:PCS|PSD|BSD|CSD|CAD|PLS|PSU|FLS))\s*-\s*\r?\n\s*(?=[A-Z]?\d)",
         r"\1-",
         text,
         flags=re.IGNORECASE,
@@ -1300,7 +1325,7 @@ def _split_inline_table_rows(block: str) -> str:
     )
     # Break before inline "1-2 N. 72 deg...", "2-3 S. 17...", "1-2 NW LOT..."
     text = re.sub(
-        r"[ \t]+(?=(?:LINE\s+)?\d{1,3}\s*[-–—]\s*\d{1,3}\s*\|?\s*(?:NORTH|SOUTH|EAST|WEST|NORTHEAST|NORTHWEST|SOUTHEAST|SOUTHWEST|NE|NW|SE|SW|DUE\s+[NSEW]|[NS]\.?\s*\d))",
+        r"[ \t]+(?=(?:LINES?\s+)?\d{1,3}(?:\s*[-–—]\s*\d{1,3})+\s*\|?\s*(?:NORTH|SOUTH|EAST|WEST|NORTHEAST|NORTHWEST|SOUTHEAST|SOUTHWEST|NE|NW|SE|SW|DUE\s+[NSEW]|[NS]\.?\s*\d))",
         "\n",
         text,
         flags=re.IGNORECASE,
@@ -1319,7 +1344,7 @@ def _tabular_rows(block: str) -> list[str]:
             re.IGNORECASE,
         ):
             continue
-        if _ETITLE_LINE_ID_RE.match(stripped):
+        if _ETITLE_BOUNDARY_ID_RE.match(stripped) or _ETITLE_LINE_ID_RE.match(stripped):
             rows.append(stripped)
         elif rows:
             rows[-1] += " " + stripped
@@ -1557,8 +1582,8 @@ def _convert_tabular_etitle(
         re.IGNORECASE,
     )
     plan_match = re.search(
-        r"\b(?:PLAN\s+NO\.?\s*[:=]\s*)?(?P<plan>(?:(?:\(LRA\)|LRA)\s*)?"
-        r"(?:PCS|PSD|BSD|CAD|PLS|PSU|FLS)\s*-\s*\d+(?:\s*-\s*\d+)?)",
+        r"\b(?:PLAN\s*(?:NO\.?)?\s*[:=]\s*)?(?P<plan>(?:(?:\(LRA\)|LRA)\s*)?"
+        r"(?:PCS|PSD|BSD|CSD|CAD|PLS|PSU|FLS)\s*-\s*[A-Z]?\d+(?:\s*-\s*[A-Z0-9]+)*)",
         mother_text,
         re.IGNORECASE,
     )
@@ -1588,7 +1613,19 @@ def _convert_tabular_etitle(
     if location:
         header_parts.append(f"Location: {location}")
 
-    sections = [" | ".join(header_parts)] if header_parts else []
+    sections: list[str] = []
+    tct_m = re.search(
+        r"\b(?:TCT|OCT|TRANSFER\s+CERTIFICATE\s+OF\s+TITLE|ORIGINAL\s+CERTIFICATE\s+OF\s+TITLE)\s*(?:NO\.?|#)?\s*[:#]?\s*([A-Z0-9-]+)",
+        mother_text,
+        re.IGNORECASE,
+    )
+    if tct_m:
+        sections.append(f"TCT No.: {tct_m.group(1)}")
+    owner_val = _extract_registered_owner(mother_text)
+    if owner_val:
+        sections.append(f"Owner: {owner_val}")
+    if header_parts:
+        sections.append(" | ".join(header_parts))
     boundaries_match = re.search(
         r"\bBOUNDARIES\s*:\s*(.*?)(?=\bTIE\s+POINT\s*:|"
         r"\b(?:LINES?|CORNERS?|FROM\s*\|?\s*TO)\s*\|?\s*BEARINGS?\b|\bAREA\s*[:=]|"
@@ -1599,23 +1636,28 @@ def _convert_tabular_etitle(
     boundary_lines: list[str] = []
     if boundaries_match:
         for row in _tabular_rows(boundaries_match.group(1)):
-            row_match = _ETITLE_LINE_ID_RE.match(row)
+            row_match = _ETITLE_BOUNDARY_ID_RE.match(row)
             if not row_match:
                 continue
+            pts_spec = re.sub(
+                r"\s*(?:[-–—]|to)\s*",
+                "-",
+                row_match.group("points").strip(),
+                flags=re.IGNORECASE,
+            )
             body = row_match.group("body").strip()
             columns = [column.strip() for column in body.split("|") if column.strip()]
             if len(columns) >= 2:
-                direction, adjoining = columns[0], " ".join(columns[1:])
+                dir_raw, adjoining = columns[0], " ".join(columns[1:])
             else:
-                direction_match = re.match(
-                    r"(NORTHWEST|NORTHEAST|SOUTHWEST|SOUTHEAST|NORTH|SOUTH|EAST|WEST|NW|NE|SW|SE|N|S|E|W)\.?\s*(.*)",
-                    body,
-                    re.IGNORECASE,
-                )
+                direction_match = _ETITLE_DIR_PREFIX_RE.match(body)
                 if not direction_match:
                     continue
-                direction, adjoining = direction_match.groups()
-            compass = re.sub(r"[\s-]+", "", direction.upper())
+                dir_raw, adjoining = direction_match.group("dirs"), direction_match.group("adj")
+            first_dir_match = re.search(_ETITLE_DIR_TOKEN, dir_raw, re.IGNORECASE)
+            if not first_dir_match:
+                continue
+            compass = re.sub(r"[\s-]+", "", first_dir_match.group(0).upper())
             compass = {
                 "NORTHWEST": "NW",
                 "NORTHEAST": "NE",
@@ -1630,8 +1672,7 @@ def _convert_tabular_etitle(
             if adjoining:
                 prefix = "Bounded on the" if not boundary_lines else "on the"
                 boundary_lines.append(
-                    f"{prefix} {compass}., along line "
-                    f"{row_match.group('start')}-{row_match.group('end')} by {adjoining};"
+                    f"{prefix} {compass}., along line {pts_spec} by {adjoining};"
                 )
     if boundary_lines:
         boundary_lines[-1] = boundary_lines[-1].rstrip(";") + "."
@@ -1730,6 +1771,466 @@ def _convert_tabular_etitle(
     return "\n".join(section for section in sections if section.strip())
 
 
+
+_PH_DOT_TOKEN = "\uE000"
+_PH_ABBREV_DOT_RE = re.compile(
+    r"\b(Sto|Sta|Brgy|Bo|Mun|Prov|Dist|St|Sr|Jr|No|Mt|Dr|Gen|Pres|Rep|Gov)\.",
+    re.IGNORECASE,
+)
+_PH_LOC_STOP_RE = re.compile(
+    r"(?:"
+    r",?\s*\b(?:"
+    r"bounded|bound|described|as\s+follows|beginning|commencing|starting|"
+    r"thence|containing|consisting|being\s+a\s+portion|being\s+a\s+part|"
+    r"known\s+as|which\s+is|with\s+an\s+area|on\s+the\s+(?:ne|nw|se|sw|north|south|east|west)|"
+    r"lot\s+(?:no" + _PH_DOT_TOKEN + r"?|[0-9a-z])|block\s+(?:no" + _PH_DOT_TOKEN + r"?|[0-9a-z])|blk\.?\s*[0-9a-z]|"
+    r"plan\s+no|tct\s+no|oct\s+no|area\s*[:=]|tie\s+point|boundaries\s*:|"
+    r"island\s+of|philippines|it\s+is\s+hereby|is\s+registered|more\s+particularly"
+    r")\b"
+    r"|[;.\r\n|]"
+    r")",
+    re.IGNORECASE,
+)
+_PH_LOC_STOPWORDS = frozenset({"the", "of", "in", "at", "and", "a", "an", "to", "by", "on", "for"})
+
+
+def _clean_ph_place(val: str) -> str:
+    if not val:
+        return ""
+    s = re.sub(r"\s+", " ", val).strip(" ,;:-()")
+    s = _PH_LOC_STOP_RE.split(s, maxsplit=1)[0].strip(" ,;.:-()")
+    s = s.replace(_PH_DOT_TOKEN, ".")
+    s = re.sub(r"^(?:of|the)\s+", "", s, flags=re.IGNORECASE).strip(" ,;.:-()")
+    s = re.sub(r"\s+(?:and|of|the|in|at)$", "", s, flags=re.IGNORECASE).strip(" ,;.:-()")
+    if s.lower() in _PH_LOC_STOPWORDS:
+        return ""
+    return s
+
+
+def _extract_ph_location_from_scope(scope: str) -> dict[str, str]:
+    d = _PH_DOT_TOKEN
+    pm = _PH_ABBREV_DOT_RE.sub(lambda m: m.group(1) + d, scope)
+    barangay = ""
+    municipality = ""
+    province = ""
+    island = ""
+
+    brgy_m = re.search(
+        rf"\b(?:barangay|brgy{d}?|barrio|bo{d}|bo(?=\s+of\b)|district|dist{d}?)\s+(?:of\s+)?"
+        rf"(?P<val>[A-Za-z0-9{d}][A-Za-z0-9{d} '-]{{0,60}}?)"
+        rf"(?=,?\s*\b(?:municipality|mun{d}?|city|province|prov{d}?|island|metro\s+manila|bounded|bound|described|beginning|commencing|containing|philippines|lot|block|plan)\b|[,;.\r\n|]|$)",
+        pm,
+        re.IGNORECASE,
+    )
+    if brgy_m:
+        barangay = _clean_ph_place(brgy_m.group("val"))
+    elif re.search(
+        r"(?:^|\b(?:situated|located)\s+in\s+(?:the\s+)?|\blocation\s*:\s*)poblacion\b",
+        pm,
+        re.IGNORECASE,
+    ):
+        barangay = "Poblacion"
+
+    mun_m = re.search(
+        rf"\b(?:municipality|mun{d}?|city)\s+of\s+"
+        rf"(?P<val>[A-Za-z{d}][A-Za-z{d} '-]{{0,60}}?)"
+        rf"(?=,?\s*\b(?:province|prov{d}?|island|metro\s+manila|bounded|bound|described|beginning|commencing|containing|philippines|lot|block|plan|on\s+the)\b|[,;.\r\n|]|$)",
+        pm,
+        re.IGNORECASE,
+    )
+    if mun_m:
+        municipality = _clean_ph_place(mun_m.group("val"))
+
+    if not municipality:
+        city_suffix_m = re.search(
+            rf"(?:^|[,:\s|])(?P<val>(?:[A-Za-z{d}][A-Za-z{d}'-]+\s+){{1,3}}City)\b",
+            pm,
+            re.IGNORECASE,
+        )
+        if city_suffix_m:
+            cand = _clean_ph_place(city_suffix_m.group("val"))
+            cand = re.sub(
+                r"^(?:(?:situated|located|in|the|of|barangay|brgy\.?|barrio|bo\.?)\s+)+",
+                "",
+                cand,
+                flags=re.IGNORECASE,
+            ).strip()
+            if cand and not re.fullmatch(r"city", cand, re.IGNORECASE):
+                municipality = cand
+
+    prov_m = re.search(
+        rf"\b(?:province|prov{d}?)\s+of\s+"
+        rf"(?P<val>[A-Za-z{d}][A-Za-z{d} '-]{{0,60}}?)"
+        rf"(?=,?\s*\b(?:island|philippines|bounded|bound|described|as\s+follows|beginning|commencing|starting|thence|containing|being|known|which|with|on\s+the|lot|block|plan|area)\b|[,;.\r\n|]|$)",
+        pm,
+        re.IGNORECASE,
+    )
+    if prov_m:
+        province = _clean_ph_place(prov_m.group("val"))
+
+    isl_m = re.search(
+        rf"\bisland\s+of\s+"
+        rf"(?P<val>[A-Za-z{d}][A-Za-z{d} '-]{{0,40}}?)"
+        rf"(?=,?\s*\b(?:philippines|bounded|bound|described|as\s+follows|beginning|commencing|containing|on\s+the)\b|[,;.\r\n|]|$)",
+        pm,
+        re.IGNORECASE,
+    )
+    if isl_m:
+        island = _clean_ph_place(isl_m.group("val"))
+
+    loc_block = _PH_LOC_STOP_RE.split(pm, maxsplit=1)[0].strip(" ,;.:")
+    loc_block = re.sub(
+        r"^(?:(?:situated|located)\s+in\s+(?:the\s+)?|location\s*:\s*)",
+        "",
+        loc_block,
+        flags=re.IGNORECASE,
+    ).strip(" ,;.:")
+    if loc_block:
+        parts = []
+        for p in (part.strip(" ,;.") for part in loc_block.split(",")):
+            if not p:
+                continue
+            if re.match(r"^island\s+of\b", p, re.IGNORECASE):
+                if not island:
+                    island = _clean_ph_place(re.sub(r"^island\s+of\s+", "", p, flags=re.IGNORECASE))
+                continue
+            if re.fullmatch(r"philippines", p, re.IGNORECASE):
+                continue
+            parts.append(p)
+
+        def strip_label(s: str) -> str:
+            cleaned = re.sub(
+                rf"^(?:(?:barangay|brgy{d}?|barrio|bo{d}|district|dist{d}?|municipality|mun{d}?|city|province|prov{d}?)\s+(?:of\s+)?)+",
+                "",
+                s,
+                flags=re.IGNORECASE,
+            )
+            return _clean_ph_place(cleaned)
+
+        if len(parts) >= 3:
+            if not barangay:
+                barangay = strip_label(parts[0])
+            if not municipality:
+                municipality = strip_label(parts[1])
+            if not province:
+                province = strip_label(parts[2])
+        elif len(parts) == 2:
+            if re.match(
+                rf"^(?:barangay|brgy{d}?|barrio|bo{d}|poblacion|district|dist{d}?)\b",
+                parts[0],
+                re.IGNORECASE,
+            ):
+                if not barangay:
+                    barangay = strip_label(parts[0])
+                if not municipality:
+                    municipality = strip_label(parts[1])
+            else:
+                if not municipality:
+                    municipality = strip_label(parts[0])
+                if not province:
+                    province = strip_label(parts[1])
+
+    if not barangay:
+        before_mun = re.search(
+            rf"(?:^|\b(?:situated|located)\s+in\s+(?:the\s+)?)(?P<val>[A-Za-z0-9{d}][A-Za-z0-9{d} '-]{{1,45}}?)\s*,?\s*(?:\b(?:municipality|mun{d}?|city)\s+of\b|[A-Za-z{d}][A-Za-z{d}'-]+\s+City\b)",
+            pm,
+            re.IGNORECASE,
+        )
+        if before_mun:
+            cand = _clean_ph_place(
+                re.sub(
+                    rf"^(?:barangay|brgy{d}?|barrio|bo{d}|district|dist{d}?)\s+(?:of\s+)?",
+                    "",
+                    before_mun.group("val"),
+                    flags=re.IGNORECASE,
+                )
+            )
+            if cand and not re.match(r"^(?:municipality|mun\.?|city|province|prov\.?)\b", cand, re.IGNORECASE):
+                barangay = cand
+
+    return {
+        "barangay": barangay,
+        "municipality": municipality,
+        "province": province,
+        "island": island,
+    }
+
+
+def _extract_ph_location(raw: str) -> dict[str, str]:
+    text = re.sub(r"\s+", " ", raw or "").strip()
+    if not text:
+        return {"barangay": "", "municipality": "", "province": "", "island": ""}
+    mother = re.split(
+        r"\b(?:MEMORANDUM\s+OF\s+ENCUMBRANCES|thence\s+(?:due\s+)?(?:N|S|NORTH|SOUTH|EAST|WEST))\b",
+        text,
+        maxsplit=1,
+        flags=re.IGNORECASE,
+    )[0]
+    d = _PH_DOT_TOKEN
+    pm = _PH_ABBREV_DOT_RE.sub(lambda m: m.group(1) + d, mother)
+
+    scopes: list[str] = []
+    for m in re.finditer(r"\bLOCATION\s*:\s*([^;.\r\n|]+)", pm, re.IGNORECASE):
+        scopes.append(m.group(1).replace(d, "."))
+    for m in re.finditer(r"\b(?:situated|located)\s+in\s+(?:the\s+)?([^;.\r\n|]+)", pm, re.IGNORECASE):
+        scopes.append(m.group(1).replace(d, "."))
+    for m in re.finditer(
+        r"\bLot\s+[A-Z0-9-]+(?:\s*,\s*(?:Block|Blk\.?)\s*[A-Z0-9-]+)?\s*\|\s*[^|]+\|\s*(?:Location:\s*)?([^|;.\r\n]+)",
+        pm,
+        re.IGNORECASE,
+    ):
+        scopes.append(m.group(1).replace(d, "."))
+    fallback = re.sub(r"\bLand\s+Registration\s+Authority[^.;\n]*", " ", mother, flags=re.IGNORECASE)
+    scopes.append(fallback)
+
+    result = {"barangay": "", "municipality": "", "province": "", "island": ""}
+    for scope in scopes:
+        found = _extract_ph_location_from_scope(scope)
+        for key in ("barangay", "municipality", "province", "island"):
+            if not result[key] and found[key]:
+                result[key] = found[key]
+        if result["barangay"] and result["municipality"] and result["province"]:
+            break
+    return result
+
+
+
+_OWNER_STOP_RE = re.compile(
+    r"(?:"
+    r",?\s*\b(?:"
+    r"as\s+owners?\s+thereof|"
+    r"in\s+fee\s+simple|"
+    r"subject\s+to\s+such|"
+    r"both\s+of\s+legal\s+age|"
+    r"all\s+of\s+legal\s+age|"
+    r"of\s+legal\s+age|"
+    r"filipino(?:s|\s+citizens?)?|"
+    r"citizens?\s+of\s+the\s+philippines|"
+    r"single|widow(?:er)?|separated|divorced|"
+    r"(?:and\s+)?residents?\s+of|"
+    r"residing\s+at|"
+    r"with\s+(?:residence|postal|business|principal|office)\s+(?:and\s+postal\s+)?address|"
+    r"a\s+(?:domestic|private|stock|non-stock|registered)\s+corporation|"
+    r"duly\s+organized|"
+    r"address\s*:|"
+    r"citizenship\s*:|"
+    r"civil\s+status\s*:|"
+    r"tct\s+no\.?\s*:|"
+    r"oct\s+no\.?\s*:|"
+    r"lot\s+no\.?\s*:|"
+    r"plan\s+no\.?\s*:|"
+    r"location\s*:|"
+    r"boundaries\s*:|"
+    r"tie\s+point\s*:|"
+    r"it\s+is\s+hereby|"
+    r"it\s+is\s+further|"
+    r"a\s+parcel\s+of\s+land|"
+    r"memorandum\s+of\s+encumbrances|"
+    r"this\s+certificate|"
+    r"entered\s+at|"
+    r"transfer\s+certificate|"
+    r"original\s+certificate|"
+    r"page\s+no\.?\s*:"
+    r")\b"
+    r"|[;\r\n|]"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def _clean_owner_candidate(raw_val: str) -> str:
+    if not raw_val:
+        return ""
+    s = re.sub(r"\s+", " ", raw_val).strip(" ,;:-")
+    if re.match(r"^(?:the\s+)?republic\s+of\s+the\s+philippines\b", s, re.IGNORECASE):
+        return ""
+    s = re.sub(
+        r"(?:,?\s*\b(?:both\s+of\s+legal\s+age|all\s+of\s+legal\s+age|of\s+legal\s+age|"
+        r"filipino(?:s|\s+citizens?)?|citizens?\s+of\s+the\s+philippines)\b)+(?=,?\s*\bmarried\s+to\b)",
+        "",
+        s,
+        flags=re.IGNORECASE,
+    )
+    s = re.sub(r"\s*,\s*,+", ", ", s)
+    s = _OWNER_STOP_RE.split(s, maxsplit=1)[0]
+    s = re.sub(r"\s+", " ", s).strip(" ,;:-()")
+    s = re.sub(r",?\s*\b(?:and|or|of|the|as|with|to|married)$", "", s, flags=re.IGNORECASE).strip(" ,;:-()")
+    if not s or len(s) < 2:
+        return ""
+    if re.fullmatch(r"(?:land\s+owner|owner|claimant|none|n/a|not\s+stated|thereof|registered\s+owner)", s, re.IGNORECASE):
+        return ""
+    return s.upper()
+
+
+def _extract_registered_owner(raw_text: str) -> str:
+    if not raw_text:
+        return ""
+    mother = re.split(r"\bMEMORANDUM\s+OF\s+ENCUMBRANCES\b", raw_text, maxsplit=1, flags=re.IGNORECASE)[0]
+    mother = re.sub(r"---[^\r\n]*---", "\n", mother)
+    patterns = (
+        r"(?<!ORIGINAL\s)\b(?:REGISTERED\s+OWNER(?:\(S\)|S)?|SURVEY\s+CLAIMANT|AS\s+SURVEYED\s+FOR|CLAIMANT|OWNER(?:\(S\))?|PATENTEE|GRANTEE|AWARDEE)\s*[:\-]\s*\r?\n?\s*"
+        r"([^\r\n;]{2,220}(?:\r?\n\s*(?!(?:address|citizenship|civil\s+status|tct\s+no|oct\s+no|lot\s+no|plan\s+no|location|boundaries|tie\s+point|area|it\s+is\s+hereby|a\s+parcel|page\s+no)\b)[^\r\n;:]{2,120})?)",
+        r"\bin\s+the\s+name\s+of\s*:?\s*\r?\n?\s*"
+        r"([^;\r\n]{2,260}(?:\r?\n\s*(?!(?:as\s+owner|subject\s+to|it\s+is\s+|entry\s+no|address\s*:|lot\s+no|tct\s+no))[^;\r\n]{2,120})?)",
+        r"\b(?:granted\s+unto|awarded\s+to)\s+([^\r\n;]{2,220})",
+    )
+    for pat in patterns:
+        for match in re.finditer(pat, mother, re.IGNORECASE):
+            candidate = _clean_owner_candidate(match.group(1))
+            if candidate:
+                return _format_claimant_et_al(candidate)
+    return ""
+
+
+_CORP_ENTITY_RE = re.compile(
+    r"\b(?:CORP(?:ORATION)?|INC(?:ORPORATED)?|CO\.|COMPANY|LTD\.?|LIMITED|LLC|OPC|"
+    r"BANK|HOLDINGS|REALTY|PROPERTIES|ENTERPRISES|DEVELOPMENT|ASSOCIATION|ASSOC\.?|"
+    r"FOUNDATION|COOPERATIVE|COOP\.?|UNIVERSITY|COLLEGE|CHURCH|PARISH|DIOCESE|"
+    r"MUNICIPALITY|PROVINCE|CITY\s+OF|REPUBLIC\s+OF)\b\.?",
+    re.IGNORECASE,
+)
+
+
+def _format_claimant_et_al(raw_name: str) -> str:
+    # Keep a single owner name as-is; collapse multiple owners to '<FIRST NAME>, ET. AL.'
+    s = re.sub(r"\s+", " ", str(raw_name or "")).strip(" ,;:-")
+    if not s:
+        return ""
+    s_up = s.upper()
+
+    et_al_m = re.match(r"^(.*?)(?:,?\s+\bET\.?\s*AL\.?)+$", s_up)
+    if et_al_m:
+        base = re.sub(r"^(?:SPOUSES|SPS\.?)\s+", "", et_al_m.group(1)).strip(" ,;:-")
+        return f"{base}, ET. AL." if base else ""
+
+    if _CORP_ENTITY_RE.search(s_up) and not re.search(r"\bMARRIED\s+TO\b", s_up):
+        return s_up
+
+    s_up = re.sub(r",?\s*\b(?:REPRESENTED|REP\.?)\s+BY\b.*$", "", s_up).strip(" ,;:-")
+    if not s_up:
+        return ""
+
+    has_spouses_prefix = bool(re.match(r"^(?:SPOUSES|SPS\.?)\s+", s_up))
+    body = re.sub(r"^(?:SPOUSES|SPS\.?)\s+", "", s_up).strip(" ,;:-")
+
+    protect = "\uE001"
+    protected = re.sub(
+        r",\s*(JR\.?|SR\.?|II|III|IV|V)\b",
+        lambda m: protect + " " + m.group(1),
+        body,
+    )
+
+    explicit_split = re.split(r"\s*,?\s*(?:\bMARRIED\s+TO\b|\bAND\b|&|/)\s*", protected)
+    explicit_parts = [
+        p.replace(protect, ",").strip(" ,;:-")
+        for p in explicit_split
+        if p.strip(" ,;:-")
+    ]
+    if len(explicit_parts) > 1:
+        first_chunk = explicit_parts[0]
+        first_protected = re.sub(
+            r",\s*(JR\.?|SR\.?|II|III|IV|V)\b",
+            lambda m: protect + " " + m.group(1),
+            first_chunk,
+        )
+        comma_parts = [
+            p.replace(protect, ",").strip(" ,;:-")
+            for p in first_protected.split(",")
+            if p.strip(" ,;:-")
+        ]
+        if (
+            len(comma_parts) > 1
+            and len(comma_parts[0].split()) >= 2
+            and len(comma_parts[1].split()) >= 2
+        ):
+            first_chunk = comma_parts[0]
+        return f"{first_chunk}, ET. AL."
+
+    comma_parts = [
+        p.replace(protect, ",").strip(" ,;:-")
+        for p in protected.split(",")
+        if p.strip(" ,;:-")
+    ]
+    if len(comma_parts) > 1 and all(len(p.split()) >= 2 for p in comma_parts[:2]):
+        return f"{comma_parts[0]}, ET. AL."
+
+    if has_spouses_prefix and body:
+        return f"{body}, ET. AL."
+    return body
+
+
+_FIXED_GE_SIGNATORIES = {
+    "GEODETIC": "VICTORIA N. A. OLAVE",
+    "CERT.": "3468",
+    "DATE2": "6-10-85",
+    "LICENSE": "6859007",
+    "DATE3": "1-06-26",
+    "TIN.": "",
+    "CHIEF": "EDITHA R. LUMAOANG",
+    "HEAD_CHIEF": "Asst. Chief, Surveys & Mapping Division",
+    "DIRECTOR": "EDGAR S. BARRACA",
+    "HEAD_DIR": "Chief, Surveys & Mapping Division",
+}
+_PH_RURBAN_ROWS = [('agoncillo', 'Batangas', '041001', 'LUZON'), ('alitagtag', 'Batangas', '041002', 'LUZON'), ('balayan', 'Batangas', '041003', 'LUZON'), ('balete', 'Batangas', '041004', 'LUZON'), ('batangas', 'Batangas', '041005', 'LUZON'), ('bauan', 'Batangas', '041006', 'LUZON'), ('calaca', 'Batangas', '041007', 'LUZON'), ('calatagan', 'Batangas', '041008', 'LUZON'), ('cuenca', 'Batangas', '041009', 'LUZON'), ('ibaan', 'Batangas', '041010', 'LUZON'), ('laurel', 'Batangas', '041011', 'LUZON'), ('lemery', 'Batangas', '041012', 'LUZON'), ('lian', 'Batangas', '041013', 'LUZON'), ('lipa', 'Batangas', '041014', 'LUZON'), ('lobo', 'Batangas', '041015', 'LUZON'), ('mabini', 'Batangas', '041016', 'LUZON'), ('malvar', 'Batangas', '041017', 'LUZON'), ('mataasnakahoy', 'Batangas', '041018', 'LUZON'), ('mataas na kahoy', 'Batangas', '041018', 'LUZON'), ('nasugbu', 'Batangas', '041019', 'LUZON'), ('padre garcia', 'Batangas', '041020', 'LUZON'), ('rosario', 'Batangas', '041021', 'LUZON'), ('san jose', 'Batangas', '041022', 'LUZON'), ('san juan', 'Batangas', '041023', 'LUZON'), ('san luis', 'Batangas', '041024', 'LUZON'), ('san nicolas', 'Batangas', '041025', 'LUZON'), ('san pascual', 'Batangas', '041026', 'LUZON'), ('santa teresita', 'Batangas', '041027', 'LUZON'), ('santo tomas', 'Batangas', '041028', 'LUZON'), ('taal', 'Batangas', '041029', 'LUZON'), ('talisay', 'Batangas', '041030', 'LUZON'), ('tanauan', 'Batangas', '041031', 'LUZON'), ('taysan', 'Batangas', '041032', 'LUZON'), ('tingloy', 'Batangas', '041033', 'LUZON'), ('tuy', 'Batangas', '041034', 'LUZON'), ('alaminos', 'Laguna', '043401', 'LUZON'), ('bay', 'Laguna', '043402', 'LUZON'), ('binan', 'Laguna', '043403', 'LUZON'), ('cabuyao', 'Laguna', '043404', 'LUZON'), ('calamba', 'Laguna', '043405', 'LUZON'), ('calauan', 'Laguna', '043406', 'LUZON'), ('cavinti', 'Laguna', '043407', 'LUZON'), ('famy', 'Laguna', '043408', 'LUZON'), ('kalayaan', 'Laguna', '043409', 'LUZON'), ('liliw', 'Laguna', '043410', 'LUZON'), ('los banos', 'Laguna', '043411', 'LUZON'), ('luisiana', 'Laguna', '043412', 'LUZON'), ('lumban', 'Laguna', '043413', 'LUZON'), ('mabitac', 'Laguna', '043414', 'LUZON'), ('magdalena', 'Laguna', '043415', 'LUZON'), ('majayjay', 'Laguna', '043416', 'LUZON'), ('nagcarlan', 'Laguna', '043417', 'LUZON'), ('paete', 'Laguna', '043418', 'LUZON'), ('pagsanjan', 'Laguna', '043419', 'LUZON'), ('pakil', 'Laguna', '043420', 'LUZON'), ('pangil', 'Laguna', '043421', 'LUZON'), ('pila', 'Laguna', '043422', 'LUZON'), ('rizal', 'Laguna', '043423', 'LUZON'), ('san pablo', 'Laguna', '043424', 'LUZON'), ('san pedro', 'Laguna', '043425', 'LUZON'), ('santa cruz', 'Laguna', '043426', 'LUZON'), ('santa maria', 'Laguna', '043427', 'LUZON'), ('santa rosa', 'Laguna', '043428', 'LUZON'), ('siniloan', 'Laguna', '043429', 'LUZON'), ('victoria', 'Laguna', '043430', 'LUZON'), ('alfonso', 'Cavite', '042101', 'LUZON'), ('amadeo', 'Cavite', '042102', 'LUZON'), ('bacoor', 'Cavite', '042103', 'LUZON'), ('carmona', 'Cavite', '042104', 'LUZON'), ('cavite', 'Cavite', '042105', 'LUZON'), ('dasmarinas', 'Cavite', '042106', 'LUZON'), ('general emilio aguinaldo', 'Cavite', '042107', 'LUZON'), ('general trias', 'Cavite', '042108', 'LUZON'), ('imus', 'Cavite', '042109', 'LUZON'), ('indang', 'Cavite', '042110', 'LUZON'), ('kawit', 'Cavite', '042111', 'LUZON'), ('magallanes', 'Cavite', '042112', 'LUZON'), ('maragondon', 'Cavite', '042113', 'LUZON'), ('mendez', 'Cavite', '042114', 'LUZON'), ('naic', 'Cavite', '042115', 'LUZON'), ('noveleta', 'Cavite', '042116', 'LUZON'), ('rosario', 'Cavite', '042117', 'LUZON'), ('silang', 'Cavite', '042118', 'LUZON'), ('tagaytay', 'Cavite', '042119', 'LUZON'), ('tanza', 'Cavite', '042120', 'LUZON'), ('ternate', 'Cavite', '042121', 'LUZON'), ('trece martires', 'Cavite', '042122', 'LUZON'), ('general mariano alvarez', 'Cavite', '042123', 'LUZON'), ('angono', 'Rizal', '045801', 'LUZON'), ('antipolo', 'Rizal', '045802', 'LUZON'), ('baras', 'Rizal', '045803', 'LUZON'), ('binangonan', 'Rizal', '045804', 'LUZON'), ('cainta', 'Rizal', '045805', 'LUZON'), ('cardona', 'Rizal', '045806', 'LUZON'), ('jala-jala', 'Rizal', '045807', 'LUZON'), ('jalajala', 'Rizal', '045807', 'LUZON'), ('rodriguez', 'Rizal', '045808', 'LUZON'), ('montalban', 'Rizal', '045808', 'LUZON'), ('morong', 'Rizal', '045809', 'LUZON'), ('pililla', 'Rizal', '045810', 'LUZON'), ('san mateo', 'Rizal', '045811', 'LUZON'), ('tanay', 'Rizal', '045812', 'LUZON'), ('taytay', 'Rizal', '045813', 'LUZON'), ('teresa', 'Rizal', '045814', 'LUZON'), ('candelaria', 'Quezon', '045608', 'LUZON'), ('dolores', 'Quezon', '045615', 'LUZON'), ('gumaca', 'Quezon', '045618', 'LUZON'), ('infanta', 'Quezon', '045620', 'LUZON'), ('lopez', 'Quezon', '045622', 'LUZON'), ('lucban', 'Quezon', '045623', 'LUZON'), ('lucena', 'Quezon', '045624', 'LUZON'), ('mauban', 'Quezon', '045627', 'LUZON'), ('pagbilao', 'Quezon', '045630', 'LUZON'), ('san antonio', 'Quezon', '045641', 'LUZON'), ('sariaya', 'Quezon', '045645', 'LUZON'), ('tayabas', 'Quezon', '045647', 'LUZON'), ('tiaong', 'Quezon', '045648', 'LUZON'), ('angeles', 'Pampanga', '035401', 'LUZON'), ('apalit', 'Pampanga', '035402', 'LUZON'), ('arayat', 'Pampanga', '035403', 'LUZON'), ('bacolor', 'Pampanga', '035404', 'LUZON'), ('candaba', 'Pampanga', '035405', 'LUZON'), ('floridablanca', 'Pampanga', '035406', 'LUZON'), ('guagua', 'Pampanga', '035407', 'LUZON'), ('lubao', 'Pampanga', '035408', 'LUZON'), ('mabalacat', 'Pampanga', '035409', 'LUZON'), ('macabebe', 'Pampanga', '035410', 'LUZON'), ('magalang', 'Pampanga', '035411', 'LUZON'), ('masantol', 'Pampanga', '035412', 'LUZON'), ('mexico', 'Pampanga', '035413', 'LUZON'), ('minalin', 'Pampanga', '035414', 'LUZON'), ('porac', 'Pampanga', '035415', 'LUZON'), ('san fernando', 'Pampanga', '035416', 'LUZON'), ('san luis', 'Pampanga', '035417', 'LUZON'), ('san simon', 'Pampanga', '035418', 'LUZON'), ('santa ana', 'Pampanga', '035419', 'LUZON'), ('santa rita', 'Pampanga', '035420', 'LUZON'), ('santo tomas', 'Pampanga', '035421', 'LUZON'), ('sasmuan', 'Pampanga', '035422', 'LUZON'), ('manila', 'Metro Manila', '133900', 'LUZON'), ('mandaluyong', 'Metro Manila', '137401', 'LUZON'), ('marikina', 'Metro Manila', '137402', 'LUZON'), ('pasig', 'Metro Manila', '137403', 'LUZON'), ('quezon', 'Metro Manila', '137404', 'LUZON'), ('san juan', 'Metro Manila', '137405', 'LUZON'), ('caloocan', 'Metro Manila', '137501', 'LUZON'), ('malabon', 'Metro Manila', '137502', 'LUZON'), ('navotas', 'Metro Manila', '137503', 'LUZON'), ('valenzuela', 'Metro Manila', '137504', 'LUZON'), ('las pinas', 'Metro Manila', '137601', 'LUZON'), ('makati', 'Metro Manila', '137602', 'LUZON'), ('muntinlupa', 'Metro Manila', '137603', 'LUZON'), ('paranaque', 'Metro Manila', '137604', 'LUZON'), ('pasay', 'Metro Manila', '137605', 'LUZON'), ('pateros', 'Metro Manila', '137606', 'LUZON'), ('taguig', 'Metro Manila', '137607', 'LUZON'), ('malolos', 'Bulacan', '031410', 'LUZON'), ('meycauayan', 'Bulacan', '031412', 'LUZON'), ('san jose del monte', 'Bulacan', '031420', 'LUZON'), ('marilao', 'Bulacan', '031411', 'LUZON'), ('baliuag', 'Bulacan', '031403', 'LUZON'), ('tarlac', 'Tarlac', '036916', 'LUZON'), ('olongapo', 'Zambales', '037107', 'LUZON'), ('cabanatuan', 'Nueva Ecija', '034903', 'LUZON'), ('baguio', 'Benguet', '141102', 'LUZON'), ('dagupan', 'Pangasinan', '015518', 'LUZON'), ('naga', 'Camarines Sur', '051724', 'LUZON'), ('legazpi', 'Albay', '050506', 'LUZON'), ('calapan', 'Oriental Mindoro', '175205', 'LUZON'), ('puerto princesa', 'Palawan', '175316', 'LUZON'), ('cebu', 'Cebu', '072217', 'VISAYAS'), ('mandaue', 'Cebu', '072230', 'VISAYAS'), ('lapu-lapu', 'Cebu', '072226', 'VISAYAS'), ('iloilo', 'Iloilo', '063022', 'VISAYAS'), ('bacolod', 'Negros Occidental', '064501', 'VISAYAS'), ('tacloban', 'Leyte', '083747', 'VISAYAS'), ('davao', 'Davao del Sur', '112402', 'MINDANAO'), ('cagayan de oro', 'Misamis Oriental', '104305', 'MINDANAO'), ('zamboanga', 'Zamboanga del Sur', '097332', 'MINDANAO'), ('general santos', 'South Cotabato', '126303', 'MINDANAO'), ('butuan', 'Agusan del Norte', '160202', 'MINDANAO')]
+_PH_PROVINCE_FALLBACK = {'batangas': ('0410', 'LUZON'), 'cavite': ('0421', 'LUZON'), 'laguna': ('0434', 'LUZON'), 'quezon': ('0456', 'LUZON'), 'rizal': ('0458', 'LUZON'), 'pampanga': ('0354', 'LUZON'), 'bulacan': ('0314', 'LUZON'), 'bataan': ('0308', 'LUZON'), 'nueva ecija': ('0349', 'LUZON'), 'tarlac': ('0369', 'LUZON'), 'zambales': ('0371', 'LUZON'), 'aurora': ('0377', 'LUZON'), 'metro manila': ('1339', 'LUZON'), 'ncr': ('1339', 'LUZON'), 'benguet': ('1411', 'LUZON'), 'ilocos norte': ('0128', 'LUZON'), 'ilocos sur': ('0129', 'LUZON'), 'la union': ('0133', 'LUZON'), 'pangasinan': ('0155', 'LUZON'), 'cagayan': ('0215', 'LUZON'), 'isabela': ('0231', 'LUZON'), 'nueva vizcaya': ('0250', 'LUZON'), 'albay': ('0505', 'LUZON'), 'camarines norte': ('0516', 'LUZON'), 'camarines sur': ('0517', 'LUZON'), 'sorsogon': ('0562', 'LUZON'), 'marinduque': ('1740', 'LUZON'), 'occidental mindoro': ('1751', 'LUZON'), 'oriental mindoro': ('1752', 'LUZON'), 'palawan': ('1753', 'LUZON'), 'romblon': ('1759', 'LUZON'), 'cebu': ('0722', 'VISAYAS'), 'bohol': ('0712', 'VISAYAS'), 'negros oriental': ('0746', 'VISAYAS'), 'negros occidental': ('0645', 'VISAYAS'), 'iloilo': ('0630', 'VISAYAS'), 'aklan': ('0604', 'VISAYAS'), 'capiz': ('0619', 'VISAYAS'), 'leyte': ('0837', 'VISAYAS'), 'samar': ('0860', 'VISAYAS'), 'davao del sur': ('1124', 'MINDANAO'), 'davao del norte': ('1123', 'MINDANAO'), 'misamis oriental': ('1043', 'MINDANAO'), 'zamboanga del sur': ('0973', 'MINDANAO'), 'south cotabato': ('1263', 'MINDANAO'), 'agusan del norte': ('1602', 'MINDANAO')}
+_PH_BARANGAY_HINTS = {'sabang': ('Lipa City', 'Batangas'), 'balintawak': ('Lipa City', 'Batangas'), 'marawoy': ('Lipa City', 'Batangas'), 'tambo': ('Lipa City', 'Batangas'), 'mataas na lupa': ('Lipa City', 'Batangas'), 'inosloban': ('Lipa City', 'Batangas'), 'banaybanay': ('Lipa City', 'Batangas'), 'bolbok': ('Lipa City', 'Batangas'), 'dagatan': ('Lipa City', 'Batangas'), 'latag': ('Lipa City', 'Batangas'), 'lodlod': ('Lipa City', 'Batangas'), 'malagonlong': ('Lipa City', 'Batangas'), 'pangao': ('Lipa City', 'Batangas'), 'pinagkawitan': ('Lipa City', 'Batangas'), 'pinagtongulan': ('Lipa City', 'Batangas'), 'plaridel': ('Lipa City', 'Batangas'), 'pusil': ('Lipa City', 'Batangas'), 'sico': ('Lipa City', 'Batangas'), 'tangob': ('Lipa City', 'Batangas'), 'tipacan': ('Lipa City', 'Batangas'), 'alangilan': ('Batangas City', 'Batangas'), 'kumintang ibaba': ('Batangas City', 'Batangas'), 'kumintang ilaya': ('Batangas City', 'Batangas'), 'pallocan': ('Batangas City', 'Batangas'), 'calicanto': ('Batangas City', 'Batangas'), 'gulod labac': ('Batangas City', 'Batangas'), 'namunga': ('Rosario', 'Batangas'), 'namuco': ('Rosario', 'Batangas'), 'quilib': ('Rosario', 'Batangas'), 'tiquiwan': ('Rosario', 'Batangas'), 'laiya': ('San Juan', 'Batangas'), 'laiya-aplaya': ('San Juan', 'Batangas'), 'laiya aplaya': ('San Juan', 'Batangas'), 'hugom': ('San Juan', 'Batangas'), 'buhaynasapa': ('San Juan', 'Batangas'), 'darasa': ('Tanauan City', 'Batangas'), 'boot': ('Tanauan City', 'Batangas'), 'sambatan': ('Tanauan City', 'Batangas'), 'san rafael': ('Santo Tomas', 'Batangas'), 'balibago': ('Angeles City', 'Pampanga'), 'pulungbulo': ('Angeles City', 'Pampanga'), 'cutcut': ('Angeles City', 'Pampanga'), 'pampang': ('Angeles City', 'Pampanga'), 'malabanias': ('Angeles City', 'Pampanga'), 'salapungan': ('Angeles City', 'Pampanga'), 'pandan': ('Angeles City', 'Pampanga'), 'sapangbato': ('Angeles City', 'Pampanga'), 'mining': ('Angeles City', 'Pampanga'), 'margot': ('Angeles City', 'Pampanga'), 'pulung maragul': ('Angeles City', 'Pampanga'), 'pulung cacutud': ('Angeles City', 'Pampanga')}
+
+def _norm_ph_place_key(val: str) -> str:
+    s = re.sub(r"[.\uE000]", " ", str(val or "")).lower()
+    s = s.replace("ñ", "n")
+    s = re.sub(r"\b(?:city|municipality|mun|province|prov|barangay|brgy|barrio|bo|district|dist)\b", " ", s)
+    s = re.sub(r"\bof\b", " ", s)
+    s = re.sub(r"\bsta\b", "santa", s)
+    s = re.sub(r"\bsto\b", "santo", s)
+    s = re.sub(r"\s+", " ", s).strip(" ,;-")
+    return s
+
+
+def _resolve_ph_rurban(barangay: str = "", municipality: str = "", province: str = "") -> dict[str, str]:
+    b_key = _norm_ph_place_key(barangay)
+    m_key = _norm_ph_place_key(municipality)
+    p_key = _norm_ph_place_key(province)
+
+    hint = _PH_BARANGAY_HINTS.get(b_key) if b_key else None
+    if hint:
+        if not m_key:
+            municipality = hint[0]
+            m_key = _norm_ph_place_key(municipality)
+        if not p_key and _norm_ph_place_key(hint[0]) == m_key:
+            province = hint[1]
+            p_key = _norm_ph_place_key(province)
+
+    matches = [row for row in _PH_RURBAN_ROWS if row[0] == m_key] if m_key else []
+    chosen = None
+    if matches:
+        if p_key:
+            for row in matches:
+                if _norm_ph_place_key(row[1]) == p_key:
+                    chosen = row
+                    break
+        if chosen is None:
+            chosen = matches[0]
+
+    urban_code = ""
+    island = "LUZON"
+    resolved_province = province.strip()
+    if chosen:
+        if not resolved_province:
+            resolved_province = chosen[1]
+        urban_code = chosen[2]
+        island = chosen[3]
+    elif p_key and p_key in _PH_PROVINCE_FALLBACK:
+        urban_code, island = _PH_PROVINCE_FALLBACK[p_key]
+
+    return {
+        "barangay": barangay.strip(),
+        "municipality": municipality.strip(),
+        "province": resolved_province,
+        "urbanCode": urban_code,
+        "island": island,
+    }
+
+
 def summarize_title_for_plotting(
     raw_text: str, issues: list[str] | None = None
 ) -> str:
@@ -1769,8 +2270,8 @@ def summarize_title_for_plotting(
         (
             match
             for match in re.finditer(
-                r"\b(?:(?:LRA)\s*)?(?:PCS|PSD|BSD|CAD|PLS|PSU|FLS)"
-                r"(?:\s*-\s*|\s+)\d{1,6}(?:(?:\s*-\s*|\s+)\d{2,6})?\b",
+                r"\b(?:(?:\(LRA\)|LRA)\s*)?(?:PCS|PSD|BSD|CSD|CAD|PLS|PSU|FLS)"
+                r"(?:\s*-\s*|\s+)[A-Z]?\d{1,10}(?:(?:\s*-\s*|\s+)[A-Z0-9]{1,8})*\b",
                 flat,
                 re.IGNORECASE,
             )
@@ -1778,35 +2279,31 @@ def summarize_title_for_plotting(
         ),
         None,
     )
-    location_match = re.search(
-        r"\bLocation:\s*(?P<explicit>.*?)(?=\||\bBounded\s+on\b|"
-        r"\bBeginning\s+at\b|\bthence\b|\bcontaining\s+an?\s+area\b|$)",
-        flat,
-        re.IGNORECASE,
-    )
-    if location_match is None:
-        location_match = re.search(
-            r"\b(?:Municipality|Mun\.?|City)\s+of\s+"
-            r"(?P<municipality>[A-Z][A-Z .'-]*?)"
-            r"(?:,\s*(?:(?:Province|Prov\.?)\s+of\s+)?"
-            r"(?P<province>[A-Z][A-Z .'-]*?))?"
-            r"(?=[,;.]|$)",
-            flat,
-            re.IGNORECASE,
-        )
+    raw_loc = _extract_ph_location(flat)
+    resolved_loc = _resolve_ph_rurban(raw_loc["barangay"], raw_loc["municipality"], raw_loc["province"])
+    loc = {
+        "barangay": resolved_loc["barangay"],
+        "municipality": resolved_loc["municipality"],
+        "province": resolved_loc["province"],
+        "island": raw_loc["island"] or resolved_loc["island"],
+    }
+    loc_parts: list[str] = []
+    if loc["barangay"]:
+        brgy = loc["barangay"]
+        if not re.match(r"^(?:poblacion|brgy\.?|barangay|barrio|bo\.?|district)\b", brgy, re.IGNORECASE):
+            brgy = f"Brgy. {brgy}"
+        loc_parts.append(brgy)
+    if loc["municipality"]:
+        loc_parts.append(loc["municipality"])
+    if loc["province"]:
+        loc_parts.append(loc["province"])
+    location = ", ".join(loc_parts)
     if lot_match:
-            header_parts.append(f"Lot {lot_match.group('lot')}")
+        header_parts.append(f"Lot {lot_match.group('lot')}")
     if plan_match:
         header_parts.append(re.sub(r"[\s-]+", "-", plan_match.group().upper()))
-    if location_match:
-        if location_match.groupdict().get("explicit") is not None:
-            location = location_match.group("explicit").strip(" ,.")
-        else:
-            municipality = location_match.group("municipality").strip(" ,.")
-            province = (location_match.group("province") or "").strip(" ,.")
-            location = f"{municipality}, {province}" if province else municipality
-        if location:
-            header_parts.append(location)
+    if location:
+        header_parts.append(location)
     if issues is not None and lot_match is None and re.search(
         r"\bLot\s+[A-Z0-9-]+", flat, re.IGNORECASE
     ):
@@ -1921,7 +2418,7 @@ def summarize_title_for_plotting(
             traverse_end = beginning_match.end() + section_ends[0]
         traverse_text = flat[beginning_match.start():traverse_end]
         leg_cues = re.findall(
-            r"\b(?:thence|thereafter|next|finally|lastly|then)\b",
+            r"\b(?:thence|thereafter|finally|lastly)\b",
             traverse_text,
             re.IGNORECASE,
         )
@@ -1986,7 +2483,7 @@ def summarize_title_for_plotting(
 
     area_match = re.search(
         r"\bcontaining\s+an\s+area\s+of\s+"
-        r"(?P<area>.*?\b(?:square\s+meters?|sq\.?\s*m\.?|sqm)\b)",
+        r"(?P<area>.*?\b(?:square\s+met(?:er|re)s?|sq\.?\s*(?:met(?:er|re)s?|mts?\.?|m\.?)|sqm)\b)",
         flat,
         re.IGNORECASE,
     )
@@ -2189,6 +2686,7 @@ def _call_ollama_vision(
         "model": model,
         "stream": False,
         "think": False,
+        "keep_alive": "15m",
         "options": options,
         "messages": [
             {
@@ -2245,10 +2743,18 @@ def _deep_read_image(image: np.ndarray, model: str = VISION_MODEL) -> str:
                 (max(1, round(width * scale)), max(1, round(height * scale))),
                 interpolation=cv2.INTER_AREA,
             )
+        try:
+            cleaned_img = _suppress_red_stamps(resized)
+            lab = cv2.cvtColor(cleaned_img, cv2.COLOR_BGR2LAB)
+            l_ch, a_ch, b_ch = cv2.split(lab)
+            l_ch = cv2.createCLAHE(clipLimit=1.4, tileGridSize=(8, 8)).apply(l_ch)
+            resized = cv2.cvtColor(cv2.merge((l_ch, a_ch, b_ch)), cv2.COLOR_LAB2BGR)
+        except Exception:
+            pass
         encoded_ok, encoded_image = cv2.imencode(
             ".jpg",
             resized,
-            [cv2.IMWRITE_JPEG_QUALITY, 92],
+            [cv2.IMWRITE_JPEG_QUALITY, 90],
         )
         if not encoded_ok:
             raise RuntimeError("Could not encode the image for local vision reading.")
@@ -2256,27 +2762,26 @@ def _deep_read_image(image: np.ndarray, model: str = VISION_MODEL) -> str:
 
     prompt = (
         "Transcribe this single page of a Philippine land title or survey plan "
-        "accurately as plain text. It may be a classic Judicial Form TCT/OCT "
-        "narrative (Bounded on the..., Beginning at..., thence...), a modern LRA "
-        "eTitle (Page 1 metadata with TCT No., LOT NO., PLAN NO., LOCATION; or "
-        "Page 2 with BOUNDARIES and LINE/BEARING/DISTANCE tables), a Free Patent, "
-        "Homestead Patent, CLOA, Condominium Certificate of Title, GE Technical "
-        "Description table, or a MEMORANDUM OF ENCUMBRANCES page. Preserve every "
-        "bearing (including DUE NORTH/SOUTH/EAST/WEST), distance, tie point, "
-        "TO CORNER 1 row, line and point number, adjoining lot/plan reference, "
-        "area, and Entry No. exactly as printed. Keep each table row on its own "
-        "single line separated by spaces (do NOT use Markdown tables, pipes |, "
-        "**bold**, *italics*, # headings, or code fences). Do not infer uncertain "
-        "values; mark unreadable text [illegible]. Ignore vertical serial barcodes, "
-        "QR codes, stamps, and desk/background content. Omit dot leaders and blank "
-        "form borders."
+        "accurately as clean plain text. Preserve all printed details exactly: "
+        "TCT/OCT No., Page No., LOT NO., PLAN NO. (including alphanumeric codes "
+        "like (LRA)PSD-E2022011638), LOCATION, Owner (and married spouse), "
+        "BOUNDARIES rows (keep full multi-point chains like 1-2-3 or 4-5-6-7-8, "
+        "direction like SW, WEST, and adjoining lot/river/road on one line), "
+        "TIE POINT, TO CORNER 1 row, every LINE BEARING DISTANCE row (preserve "
+        "degrees °, minutes ', seconds \", N/S/E/W, and exact decimals), AREA, "
+        "DATE OF SURVEY / DATE OF SUBDIVISION SURVEY, and MEMORANDUM OF "
+        "ENCUMBRANCES Entry No. and Date. Keep each table row on its own single "
+        "line separated by spaces (NO Markdown tables, pipes |, **bold**, "
+        "*italics*, # headings, or code fences). Never drop or merge rows; mark "
+        "unreadable text [illegible]. Ignore vertical barcodes, QR codes, and "
+        "stamps."
     )
     default_options: dict[str, object] = {
-        "temperature": 0.1,
-        "repeat_penalty": 1.08,
+        "temperature": 0.0,
+        "repeat_penalty": 1.06,
         "repeat_last_n": 64,
-        "num_ctx": 16384,
-        "num_predict": 2048,
+        "num_ctx": 4096,
+        "num_predict": 1400,
     }
     attempt_one_options = dict(default_options)
     if os.environ.get("OLLAMA_VISION_CPU", "").strip() == "1":
@@ -2404,7 +2909,7 @@ def _build_ge_dxf_document(
     if not isinstance(center_segments, list):
         raise ValueError("DXF center segments must be an array.")
 
-    scale_options = (100, 200, 300, 400, 500, 1000, 1500, 2000, 4000)
+    scale_options = (100, 200, 300, 400, 500, 1000, 1500, 2000, 4000, 5000, 10000)
     try:
         requested_scale = int(payload.get("scale", 100))
     except (TypeError, ValueError, OverflowError):
@@ -2423,7 +2928,7 @@ def _build_ge_dxf_document(
         # Reserve the upper-left 60 scale units for the technical-description table.
         return (
             half_width <= 130 * scale
-            and half_height <= 190 * scale
+            and half_height <= 122 * scale
         )
 
     if requested_scale in scale_options and scale_fits(requested_scale):
@@ -2469,7 +2974,7 @@ def _build_ge_dxf_document(
         "$LotPrep": (3, "Continuous"),
         "$LOTNO": (3, "Continuous"),
         "ERYA": (2, "Continuous"),
-        "lot-area": (7, "Continuous"),
+        "lot-area": (2, "Continuous"),
         "lot-claim": (7, "Continuous"),
         "lot-class": (7, "Continuous"),
         "Txt-Tab": (1, "Continuous"),
@@ -2481,6 +2986,10 @@ def _build_ge_dxf_document(
             layer = doc.layers.new(name)
         layer.dxf.color = color
         layer.dxf.linetype = linetype
+        if name == "LOT":
+            layer.dxf.lineweight = 35
+        elif name == "Txt-Tab":
+            layer.dxf.lineweight = 25
 
     doc.header["$AUNITS"] = 4
     doc.header["$AUPREC"] = 4
@@ -2557,7 +3066,14 @@ def _build_ge_dxf_document(
         position = _dxf_point(label)
         angle = float(label.get("angle", 0) or 0)
         if label.get("isPoint"):
-            add_text(label["text"], position, 1.6 * scale, "LotCorner", 1, angle)
+            add_text(
+                label["text"],
+                position,
+                float(label.get("height") or 1.45 * scale) * label_height_factor,
+                "LotCorner",
+                1,
+                angle,
+            )
         elif label.get("isAdjoining"):
             add_text(
                 label["text"],
@@ -2574,7 +3090,7 @@ def _build_ge_dxf_document(
                 position,
                 float(label.get("height") or 2 * scale) * label_height_factor,
                 "lot-area" if is_area else "$LOTNO",
-                7 if is_area else 3,
+                2 if is_area else 3,
                 angle,
             )
 
@@ -2587,45 +3103,54 @@ def _build_ge_dxf_document(
         computed_area = 0.0
 
     # Keep the sheet title block centered on the same origin as the parcel.
-    bx, by = center_x, center_y
+    bx, by = center_x, center_y - 16.0 * scale
     title_no = str(payload.get("titleNo") or metadata.get("titleNo") or "").strip()
-    area_clean = str(area_label or f"{computed_area:.2f} SQ.M.").strip()
+    area_clean = re.sub(
+        r"^AREA\s*=\s*", "", str(area_label or f"{computed_area:.2f} SQ.M.").strip(), flags=re.IGNORECASE
+    ).strip()
+    _addr = _resolve_ph_rurban(
+        str(metadata.get("barangay") or ""),
+        str(metadata.get("municipality") or ""),
+        str(metadata.get("province") or ""),
+    )
+    _raw_urban = str(metadata.get("urbanCode") or "").strip()
+    _urban_code = _raw_urban if (_raw_urban and _raw_urban.upper() != "RURBAN") else (_addr["urbanCode"] or _raw_urban)
     attrs = {
         "TITLE": str(metadata.get("planType") or "SUBDIVISION"),
-        "SUBJECT": f"{lot_title}, {plan_ref}".strip(", "),
+        "SUBJECT": "",
         "LOT_NO": lot_title,
         "LOTNO": lot_title,
         "CAD_NO": plan_ref,
         "PLAN_NO": plan_ref,
         "TCT_NO": title_no,
         "TCT": title_no,
-        "CLAIMANT": str(metadata.get("claimant") or ""),
-        "RURBAN": str(metadata.get("urbanCode") or "RURBAN"),
-        "BARANGAY": str(metadata.get("barangay") or ""),
-        "MUNICIPALITY": str(metadata.get("municipality") or ""),
-        "PROVINCE": str(metadata.get("province") or ""),
-        "ISLAND": str(metadata.get("island") or "LUZON"),
+        "CLAIMANT": _format_claimant_et_al(str(metadata.get("claimant") or "")),
+        "RURBAN": _urban_code,
+        "BARANGAY": _addr["barangay"],
+        "MUNICIPALITY": _addr["municipality"],
+        "PROVINCE": _addr["province"],
+        "ISLAND": str(metadata.get("island") or _addr["island"] or "LUZON"),
         "AREA": area_clean,
         "ZONE": str(metadata.get("zone") or ""),
         "BEARING": str(metadata.get("bearing") or "TRUE"),
         "SCALE": str(scale_denominator),
         "DATE1": str(metadata.get("surveyDate") or ""),
-        "GEODETIC": str(metadata.get("geName") or ""),
-        "CERT.": str(metadata.get("prcId") or ""),
-        "DATE2": str(metadata.get("prcDate") or ""),
-        "LICENSE": str(metadata.get("ptrNo") or ""),
-        "DATE3": str(metadata.get("ptrDate") or ""),
-        "TIN.": str(metadata.get("tin") or ""),
+        "GEODETIC": _FIXED_GE_SIGNATORIES["GEODETIC"],
+        "CERT.": _FIXED_GE_SIGNATORIES["CERT."],
+        "DATE2": _FIXED_GE_SIGNATORIES["DATE2"],
+        "LICENSE": _FIXED_GE_SIGNATORIES["LICENSE"],
+        "DATE3": _FIXED_GE_SIGNATORIES["DATE3"],
+        "TIN.": _FIXED_GE_SIGNATORIES["TIN."],
         "REGION": str(metadata.get("denrRegion") or "CALABARZON REGION"),
         "OFFICE": str(metadata.get("office") or "Calamba City"),
-        "CHIEF": str(metadata.get("chiefName") or ""),
-        "HEAD_CHIEF": str(metadata.get("assistantChief") or ""),
-        "DIRECTOR": str(metadata.get("director") or ""),
-        "HEAD_DIR": str(metadata.get("assistantDirector") or ""),
-        "LAND_OWNER": str(metadata.get("landOwner") or metadata.get("claimant") or ""),
+        "CHIEF": _FIXED_GE_SIGNATORIES["CHIEF"],
+        "HEAD_CHIEF": _FIXED_GE_SIGNATORIES["HEAD_CHIEF"],
+        "DIRECTOR": _FIXED_GE_SIGNATORIES["DIRECTOR"],
+        "HEAD_DIR": _FIXED_GE_SIGNATORIES["HEAD_DIR"],
+        "LAND_OWNER": "",
         "NOTE1": str(metadata.get("note1") or 'All corners marked "P.S." are cyl. conc. mons. 15x40 cms.'),
         "NOTE2": str(metadata.get("note2") or "All corners not otherwise described are Old P.S. cyl. conc. mons. 15x40 cms."),
-        "NORTHING": f"{by:,.0f} N",
+        "NORTHING": f"{center_y:,.0f} N",
         "EASTING": f"{bx:,.0f} E",
         "NOTE:": "NOTE:",
     }
@@ -2643,116 +3168,32 @@ def _build_ge_dxf_document(
         },
     )
     form.add_auto_attribs(attrs)
+    _attrib_max_chars = {
+        "CLAIMANT": 26,
+        "LOT_NO": 20,
+        "LOTNO": 20,
+        "CAD_NO": 22,
+        "PLAN_NO": 22,
+        "TCT_NO": 20,
+        "TCT": 20,
+        "BARANGAY": 22,
+        "MUNICIPALITY": 22,
+        "PROVINCE": 22,
+        "AREA": 22,
+    }
+    for _att in getattr(form, "attribs", ()):
+        _tag = str(_att.dxf.get("tag", "") or "").upper()
+        _txt = str(_att.dxf.get("text", "") or "")
+        _limit = _attrib_max_chars.get(_tag)
+        if _limit and len(_txt) > _limit:
+            _cur_w = float(_att.dxf.get("width", 1.0) or 1.0)
+            _att.dxf.width = max(0.55, round(_cur_w * (_limit / len(_txt)), 3))
     modelspace.add_blockref(
         "Logo-Pvt-00",
         (bx - 191.5 * scale, by - 191.5 * scale),
         dxfattribs={"layer": "ERYA", "xscale": scale, "yscale": scale, "zscale": scale},
     )
 
-    table_x = bx - 190.0 * scale
-    table_y = by + 190.0 * scale
-    include_table = payload.get("includeTechnicalTable", True) is not False
-    tie = payload.get("tie")
-    tie = tie if isinstance(tie, dict) else {}
-    tie_monument = str(tie.get("monument") or metadata.get("tieMonument") or "")
-    tie_bearing = tie.get("bearing")
-    tie_bearing_text = (
-        str(tie_bearing.get("cad") or "") if isinstance(tie_bearing, dict) else ""
-    )
-    tie_distance = tie.get("dist")
-    try:
-        tie_distance_text = f"{float(tie_distance):.2f} m."
-    except (TypeError, ValueError):
-        tie_distance_text = ""
-    row_width = 60.0 * scale
-    table_top = table_y - 12.0 * scale
-    row_height = 5.4 * scale
-    table_rows = []
-    for index, leg in enumerate(legs[:100]):
-        if not isinstance(leg, dict):
-            continue
-        line_label = f"{index + 1}-{index + 2 if index + 1 < len(vertices) else 1}"
-        bearing = str(leg.get("cad") or leg.get("bearing") or "")
-        bearing = re.sub(
-            r"\bdeg(?:rees?)?\.?|°|(?<=\d)d(?=\d)",
-            "%%d",
-            bearing,
-            flags=re.IGNORECASE,
-        )
-        distance = leg.get("dist", leg.get("distance", ""))
-        try:
-            distance_text = f"{float(distance):.2f} m."
-        except (TypeError, ValueError):
-            distance_text = str(distance)
-        table_rows.append((line_label, bearing, distance_text))
-    if include_table:
-        modelspace.add_blockref(
-            "TdHead",
-            (table_x, table_y),
-            dxfattribs={"layer": "Txt-Tab", "xscale": scale, "yscale": scale, "zscale": scale},
-        )
-    if include_table and table_rows:
-        add_text(
-            "BOUNDARY",
-            (table_x + row_width / 2, table_top - row_height / 2),
-            2 * scale,
-            "Txt-Tab",
-            3,
-        )
-        for index, row in enumerate(table_rows):
-            y_top = table_top - row_height * (index + 1)
-            y_bottom = y_top - row_height
-            for x1, x2 in ((table_x, table_x + row_width),):
-                add_line((x1, y_top), (x2, y_top), "Txt-Tab", 1)
-                add_line((x1, y_bottom), (x2, y_bottom), "Txt-Tab", 1)
-            add_text(row[0], (table_x + 8 * scale, (y_top + y_bottom) / 2), 2 * scale, "Txt-Tab", 2)
-            add_text(row[1], (table_x + 28 * scale, (y_top + y_bottom) / 2), 2 * scale, "Txt-Tab", 2)
-            add_text(row[2], (table_x + 50 * scale, (y_top + y_bottom) / 2), 2 * scale, "Txt-Tab", 2)
-        add_line((table_x, table_top), (table_x, table_top - row_height * (len(table_rows) + 1)), "Txt-Tab", 1)
-        add_line((table_x + row_width, table_top), (table_x + row_width, table_top - row_height * (len(table_rows) + 1)), "Txt-Tab", 1)
-        for column_x in (table_x + 16 * scale, table_x + 39 * scale):
-            add_line(
-                (column_x, table_top),
-                (column_x, table_top - row_height * (len(table_rows) + 1)),
-                "Txt-Tab",
-                1,
-            )
-        if tie_monument:
-            add_text(
-                f"Tie lines from {tie_monument}",
-                (table_x + row_width / 2, table_top - row_height * (len(table_rows) + 1.5)),
-                2 * scale,
-                "Txt-Tab",
-                3,
-            )
-
-    tie_top = table_top - row_height * (len(table_rows) + 1) - 5 * scale
-    if include_table:
-        modelspace.add_blockref(
-            "ge-tdesc",
-            (table_x, tie_top),
-            dxfattribs={"layer": "Txt-Tab", "xscale": scale, "yscale": scale, "zscale": scale},
-        )
-    if include_table and (tie_bearing_text or tie_distance_text or tie_monument):
-        add_text(
-            "BDRY",
-            (table_x + 8 * scale, tie_top - 8 * scale),
-            2 * scale,
-            "Txt-Tab",
-            2,
-        )
-        add_text(tie_bearing_text, (table_x + 28 * scale, tie_top - 8 * scale), 2 * scale, "Txt-Tab", 2)
-        add_text(tie_distance_text, (table_x + 50 * scale, tie_top - 8 * scale), 2 * scale, "Txt-Tab", 2)
-
-    summary = f"{lot_title} {plan_ref}".strip()
-    add_text(summary, (bx - 210 * scale, by), 2 * scale, "$LotPrep", 3)
-    add_text(
-        f"AREA = {area_label or f'{computed_area:.2f} SQ.M.'}",
-        (bx - 210 * scale, by - 4 * scale),
-        2 * scale,
-        "ERYA",
-        2,
-    )
 
     return doc, scale_denominator, (bx, by)
 
@@ -2778,10 +3219,16 @@ def _clean_dxf_mtext(raw: str) -> str:
 
 
 def _text_align_code(halign: int, valign: int) -> str:
+    if halign == 3:
+        return "ALIGN"
+    if halign == 5:
+        return "FIT"
     if halign == 4 and valign == 0:
-        return "MC"
-    h_map = {0: "L", 1: "C", 2: "R", 3: "L", 4: "C", 5: "C"}
-    v_map = {0: "B", 1: "B", 2: "M", 3: "T"}
+        return "M"
+    if valign == 0:
+        return {0: "L", 1: "C", 2: "R"}.get(halign, "L")
+    h_map = {0: "L", 1: "C", 2: "R", 4: "C"}
+    v_map = {1: "B", 2: "M", 3: "T"}
     return v_map.get(valign, "B") + h_map.get(halign, "L")
 
 
@@ -2800,7 +3247,7 @@ def extract_ge_sheet_geometry(payload: dict[str, object]) -> dict[str, object]:
     doc, scale_denominator, (cx, cy) = _build_ge_dxf_document(payload)
     scale = scale_denominator / 1000.0
 
-    layer_info: dict[str, tuple[str, int, bool, str]] = {}
+    layer_info: dict[str, tuple[str, int, bool, str, int]] = {}
     for layer in doc.layers:
         lname = str(layer.dxf.name)
         raw_color_val = layer.dxf.get("color", 7)
@@ -2809,17 +3256,55 @@ def extract_ge_sheet_geometry(payload: dict[str, object]) -> dict[str, object]:
         visible = raw_color >= 0 and not (flags & 1)
         aci = abs(raw_color) if raw_color != 0 else 7
         ltype = str(layer.dxf.get("linetype", "CONTINUOUS") or "CONTINUOUS").upper()
-        layer_info[lname.casefold()] = (lname, aci, visible, ltype)
+        lw = int(layer.dxf.get("lineweight", -3) or -3)
+        layer_info[lname.casefold()] = (lname, aci, visible, ltype, lw)
+
+    style_info: dict[str, dict[str, object]] = {}
+    for style in doc.styles:
+        sname = str(style.dxf.name)
+        font_file = str(style.dxf.get("font", "") or "")
+        style_width = float(style.dxf.get("width", 1.0) or 1.0)
+        if not math.isfinite(style_width) or style_width <= 0:
+            style_width = 1.0
+        family = ""
+        is_italic = False
+        is_bold = False
+        try:
+            ext = style.get_extended_font_data()
+            if ext:
+                family, is_italic, is_bold = str(ext[0] or ""), bool(ext[1]), bool(ext[2])
+        except Exception:
+            pass
+        font_lower = font_file.lower()
+        is_shx = font_lower.endswith(".shx") or (
+            not family and not font_lower.endswith((".ttf", ".otf", ".ttc"))
+        )
+        if not is_bold and any(tok in font_lower for tok in ("bd", "bold", "blk")):
+            is_bold = True
+        if not family and font_file and not is_shx:
+            family = Path(font_file).stem
+        style_info[sname.casefold()] = {
+            "font": family or font_file,
+            "isShx": is_shx,
+            "bold": is_bold,
+            "italic": is_italic,
+            "width": style_width,
+        }
 
     entities: list[dict[str, object]] = []
     used_layers: dict[str, int] = {}
 
-    def resolve_style(entity: object, parent_color: int, parent_layer: str) -> tuple[str, int, bool, bool]:
+    def resolve_style(
+        entity: object,
+        parent_color: int,
+        parent_layer: str,
+        parent_lw: int = -3,
+    ) -> tuple[str, int, bool, bool, int]:
         dxf = entity.dxf
         raw_layer = str(dxf.get("layer", "0") or "0")
         lname = parent_layer if raw_layer == "0" and parent_layer else raw_layer
-        canon_name, layer_aci, visible, layer_lt = layer_info.get(
-            lname.casefold(), (lname, 7, True, "CONTINUOUS")
+        canon_name, layer_aci, visible, layer_lt, layer_lw = layer_info.get(
+            lname.casefold(), (lname, 7, True, "CONTINUOUS", -3)
         )
         raw_color_val = dxf.get("color", 256)
         raw_color = 256 if raw_color_val is None else int(raw_color_val)
@@ -2832,36 +3317,111 @@ def extract_ge_sheet_geometry(payload: dict[str, object]) -> dict[str, object]:
         raw_lt = str(dxf.get("linetype", "BYLAYER") or "BYLAYER").upper()
         eff_lt = layer_lt if raw_lt in {"BYLAYER", "BYBLOCK"} else raw_lt
         dashed = any(tok in eff_lt for tok in ("HIDDEN", "DASH", "DOT", "PHANTOM", "CENTER"))
-        return canon_name, color, visible, dashed
+        raw_lw_val = dxf.get("lineweight", -1)
+        raw_lw = -1 if raw_lw_val is None else int(raw_lw_val)
+        if raw_lw == -1:
+            lw = layer_lw
+        elif raw_lw == -2:
+            lw = parent_lw
+        else:
+            lw = raw_lw
+        return canon_name, color, visible, dashed, lw
 
     def record_layer(lname: str, color: int) -> None:
         if lname not in used_layers:
-            _, layer_aci, _, _ = layer_info.get(lname.casefold(), (lname, color, True, "CONTINUOUS"))
+            _, layer_aci, _, _, _ = layer_info.get(lname.casefold(), (lname, color, True, "CONTINUOUS", -3))
             used_layers[lname] = layer_aci
 
-    def emit_text_like(entity: object, parent_color: int, parent_layer: str) -> None:
+    def resolve_text_font(dxf: object) -> dict[str, object]:
+        sname = str(dxf.get("style", "STANDARD") or "STANDARD")
+        return style_info.get(
+            sname.casefold(),
+            {"font": "romans.shx", "isShx": True, "bold": False, "italic": False, "width": 1.0},
+        )
+
+    def emit_text_like(entity: object, parent_color: int, parent_layer: str, parent_lw: int = -3) -> None:
         dxf = entity.dxf
         if entity.dxftype() == "ATTRIB":
             if getattr(entity, "is_invisible", False) or (int(dxf.get("flags", 0) or 0) & 1):
                 return
-        raw_text = str(dxf.get("text", "") or "").strip()
-        if not raw_text:
+        raw_text = str(dxf.get("text", "") or "").rstrip()
+        if not raw_text.strip():
             return
-        lname, color, visible, _ = resolve_style(entity, parent_color, parent_layer)
+        lname, color, visible, _, lw = resolve_style(entity, parent_color, parent_layer, parent_lw)
         if not visible:
             return
+        font_meta = resolve_text_font(dxf)
         halign = int(dxf.get("halign", 0) or 0)
         valign = int(dxf.get("valign", 0) or 0)
         ins = _xy(dxf.get("insert", None))
-        aln = _xy(dxf.get("align_point", None))
+        aln = _xy(dxf.get("align_point", None)) if dxf.hasattr("align_point") else None
+        height = float(dxf.get("height", 2.0 * scale) or (2.0 * scale))
+        if not math.isfinite(height) or height <= 0:
+            return
+        width_factor = float(dxf.get("width", font_meta["width"]) or font_meta["width"])
+        if not math.isfinite(width_factor) or width_factor <= 0:
+            width_factor = 1.0
+        extra_font = {
+            "font": font_meta["font"],
+            "isShx": bool(font_meta["isShx"]),
+            "bold": bool(font_meta["bold"]),
+            "italic": bool(font_meta["italic"]),
+            "lineweight": lw,
+        }
+
+        if halign in {3, 5}:
+            if ins is not None and aln is not None:
+                dx = aln[0] - ins[0]
+                dy = aln[1] - ins[1]
+                span = math.hypot(dx, dy)
+                if span > 1e-6:
+                    record_layer(lname, color)
+                    entities.append(
+                        {
+                            "type": "TEXT",
+                            "x": round((ins[0] + aln[0]) / 2.0, 4),
+                            "y": round((ins[1] + aln[1]) / 2.0, 4),
+                            "text": raw_text,
+                            "height": round(height, 4),
+                            "angle": round(math.degrees(math.atan2(dy, dx)), 2),
+                            "align": "ALIGN" if halign == 3 else "FIT",
+                            "fitStart": {"x": round(ins[0], 4), "y": round(ins[1], 4)},
+                            "fitEnd": {"x": round(aln[0], 4), "y": round(aln[1], 4)},
+                            "fitWidth": round(span, 4),
+                            "widthFactor": round(width_factor, 4),
+                            "layer": lname,
+                            "color": color,
+                            **extra_font,
+                        }
+                    )
+                    return
+            pos = ins if ins is not None else aln
+            if pos is None:
+                return
+            rotation = float(dxf.get("rotation", 0.0) or 0.0)
+            record_layer(lname, color)
+            entities.append(
+                {
+                    "type": "TEXT",
+                    "x": round(pos[0], 4),
+                    "y": round(pos[1], 4),
+                    "text": raw_text,
+                    "height": round(height, 4),
+                    "angle": round(rotation, 2),
+                    "align": "L",
+                    "widthFactor": round(width_factor, 4),
+                    "layer": lname,
+                    "color": color,
+                    **extra_font,
+                }
+            )
+            return
+
         if (halign != 0 or valign != 0) and aln is not None:
             pos = aln if (abs(aln[0]) > 1e-9 or abs(aln[1]) > 1e-9 or ins is None) else ins
         else:
             pos = ins
         if pos is None:
-            return
-        height = float(dxf.get("height", 2.0 * scale) or (2.0 * scale))
-        if not math.isfinite(height) or height <= 0:
             return
         rotation = float(dxf.get("rotation", 0.0) or 0.0)
         record_layer(lname, color)
@@ -2874,24 +3434,33 @@ def extract_ge_sheet_geometry(payload: dict[str, object]) -> dict[str, object]:
                 "height": round(height, 4),
                 "angle": round(rotation, 2),
                 "align": _text_align_code(halign, valign),
+                "widthFactor": round(width_factor, 4),
                 "layer": lname,
                 "color": color,
+                **extra_font,
             }
         )
 
-    def emit_entity(entity: object, parent_color: int = 7, parent_layer: str = "", depth: int = 0) -> None:
+    def emit_entity(
+        entity: object,
+        parent_color: int = 7,
+        parent_layer: str = "",
+        depth: int = 0,
+        parent_lw: int = -3,
+        parent_width: float = 0.0,
+    ) -> None:
         if depth > 8:
             return
         etype = entity.dxftype()
         if etype == "ATTDEF":
             return
         if etype == "INSERT":
-            lname, color, visible, _ = resolve_style(entity, parent_color, parent_layer)
+            lname, color, visible, _, lw = resolve_style(entity, parent_color, parent_layer, parent_lw)
             if not visible:
                 return
             for attrib in getattr(entity, "attribs", ()):
                 try:
-                    emit_text_like(attrib, color, lname)
+                    emit_text_like(attrib, color, lname, lw)
                 except Exception:
                     continue
             try:
@@ -2900,16 +3469,16 @@ def extract_ge_sheet_geometry(payload: dict[str, object]) -> dict[str, object]:
                 sub_entities = []
             for sub in sub_entities:
                 try:
-                    emit_entity(sub, color, lname, depth + 1)
+                    emit_entity(sub, color, lname, depth + 1, lw, parent_width)
                 except Exception:
                     continue
             return
 
         if etype in {"TEXT", "ATTRIB"}:
-            emit_text_like(entity, parent_color, parent_layer)
+            emit_text_like(entity, parent_color, parent_layer, parent_lw)
             return
 
-        lname, color, visible, dashed = resolve_style(entity, parent_color, parent_layer)
+        lname, color, visible, dashed, lw = resolve_style(entity, parent_color, parent_layer, parent_lw)
         if not visible:
             return
 
@@ -2922,7 +3491,7 @@ def extract_ge_sheet_geometry(payload: dict[str, object]) -> dict[str, object]:
                     plain = ""
             if not plain:
                 plain = _clean_dxf_mtext(getattr(entity, "text", "") or entity.dxf.get("text", ""))
-            lines = [ln.strip() for ln in plain.splitlines() if ln.strip()]
+            lines = [ln.rstrip() for ln in plain.splitlines() if ln.strip()]
             if not lines:
                 return
             ins = _xy(entity.dxf.get("insert", None))
@@ -2931,6 +3500,7 @@ def extract_ge_sheet_geometry(payload: dict[str, object]) -> dict[str, object]:
             height = float(entity.dxf.get("char_height", 2.0 * scale) or (2.0 * scale))
             if not math.isfinite(height) or height <= 0:
                 return
+            font_meta = resolve_text_font(entity.dxf)
             rotation = (
                 float(entity.get_rotation())
                 if callable(getattr(entity, "get_rotation", None))
@@ -2962,6 +3532,11 @@ def extract_ge_sheet_geometry(payload: dict[str, object]) -> dict[str, object]:
                         "height": round(height, 4),
                         "angle": round(rotation, 2),
                         "align": align,
+                        "font": font_meta["font"],
+                        "isShx": bool(font_meta["isShx"]),
+                        "bold": bool(font_meta["bold"]),
+                        "italic": bool(font_meta["italic"]),
+                        "lineweight": lw,
                         "layer": lname,
                         "color": color,
                     }
@@ -2973,16 +3548,18 @@ def extract_ge_sheet_geometry(payload: dict[str, object]) -> dict[str, object]:
             if s_pt is None or e_pt is None:
                 return
             record_layer(lname, color)
-            entities.append(
-                {
-                    "type": "LINE",
-                    "a": {"x": round(s_pt[0], 4), "y": round(s_pt[1], 4)},
-                    "b": {"x": round(e_pt[0], 4), "y": round(e_pt[1], 4)},
-                    "layer": lname,
-                    "color": color,
-                    "dashed": dashed,
-                }
-            )
+            ent_out: dict[str, object] = {
+                "type": "LINE",
+                "a": {"x": round(s_pt[0], 4), "y": round(s_pt[1], 4)},
+                "b": {"x": round(e_pt[0], 4), "y": round(e_pt[1], 4)},
+                "layer": lname,
+                "color": color,
+                "dashed": dashed,
+                "lineweight": lw,
+            }
+            if parent_width > 0:
+                ent_out["strokeWidth"] = round(parent_width, 4)
+            entities.append(ent_out)
             return
 
         if etype == "CIRCLE":
@@ -2998,6 +3575,7 @@ def extract_ge_sheet_geometry(payload: dict[str, object]) -> dict[str, object]:
                         "radius": round(r, 4),
                         "layer": lname,
                         "color": color,
+                        "lineweight": lw,
                     }
                 )
             return
@@ -3007,27 +3585,40 @@ def extract_ge_sheet_geometry(payload: dict[str, object]) -> dict[str, object]:
             r = float(entity.dxf.radius)
             if c_pt is not None and r > 0 and math.isfinite(r):
                 record_layer(lname, color)
-                entities.append(
-                    {
-                        "type": "ARC",
-                        "x": round(c_pt[0], 4),
-                        "y": round(c_pt[1], 4),
-                        "radius": round(r, 4),
-                        "startAngle": round(float(entity.dxf.start_angle), 3),
-                        "endAngle": round(float(entity.dxf.end_angle), 3),
-                        "layer": lname,
-                        "color": color,
-                    }
-                )
+                ent_out = {
+                    "type": "ARC",
+                    "x": round(c_pt[0], 4),
+                    "y": round(c_pt[1], 4),
+                    "radius": round(r, 4),
+                    "startAngle": round(float(entity.dxf.start_angle), 3),
+                    "endAngle": round(float(entity.dxf.end_angle), 3),
+                    "layer": lname,
+                    "color": color,
+                    "lineweight": lw,
+                }
+                if parent_width > 0:
+                    ent_out["strokeWidth"] = round(parent_width, 4)
+                entities.append(ent_out)
             return
 
         if etype in {"LWPOLYLINE", "POLYLINE"}:
+            poly_width = parent_width
+            try:
+                cw = float(entity.dxf.get("const_width", 0.0) or 0.0)
+                if cw > 0:
+                    poly_width = max(poly_width, cw)
+                elif etype == "LWPOLYLINE" and callable(getattr(entity, "get_points", None)):
+                    widths = [max(float(p[2] or 0.0), float(p[3] or 0.0)) for p in entity.get_points("xyseb")]
+                    if widths and max(widths) > 0:
+                        poly_width = max(poly_width, max(widths))
+            except Exception:
+                pass
             if callable(getattr(entity, "virtual_entities", None)):
                 try:
                     segs = list(entity.virtual_entities())
                     if segs:
                         for seg in segs:
-                            emit_entity(seg, color, lname, depth + 1)
+                            emit_entity(seg, color, lname, depth + 1, lw, poly_width)
                         return
                 except Exception:
                     pass
@@ -3040,15 +3631,17 @@ def extract_ge_sheet_geometry(payload: dict[str, object]) -> dict[str, object]:
             )
             if len(pts_raw) >= 2:
                 record_layer(lname, color)
-                entities.append(
-                    {
-                        "type": "POLYLINE",
-                        "points": [{"x": round(float(p[0]), 4), "y": round(float(p[1]), 4)} for p in pts_raw],
-                        "closed": bool(getattr(entity, "closed", False) or getattr(entity, "is_closed", False)),
-                        "layer": lname,
-                        "color": color,
-                    }
-                )
+                ent_out = {
+                    "type": "POLYLINE",
+                    "points": [{"x": round(float(p[0]), 4), "y": round(float(p[1]), 4)} for p in pts_raw],
+                    "closed": bool(getattr(entity, "closed", False) or getattr(entity, "is_closed", False)),
+                    "layer": lname,
+                    "color": color,
+                    "lineweight": lw,
+                }
+                if poly_width > 0:
+                    ent_out["strokeWidth"] = round(poly_width, 4)
+                entities.append(ent_out)
             return
 
         if etype in {"SOLID", "TRACE", "3DFACE"}:
@@ -3058,7 +3651,6 @@ def extract_ge_sheet_geometry(payload: dict[str, object]) -> dict[str, object]:
             v2 = _xy(dxf.get("vtx2", None))
             v3 = _xy(dxf.get("vtx3", None)) or v2
             if v0 is not None and v1 is not None and v2 is not None and v3 is not None:
-                # DXF SOLID/TRACE stores vertices in bow-tie order -> convert to perimeter order
                 ordered = [v0, v1, v3, v2] if etype in {"SOLID", "TRACE"} else [v0, v1, v2, v3]
                 record_layer(lname, color)
                 entities.append(
@@ -3083,6 +3675,7 @@ def extract_ge_sheet_geometry(payload: dict[str, object]) -> dict[str, object]:
                             "closed": etype == "ELLIPSE" and abs(float(entity.dxf.get("end_param", 0)) - float(entity.dxf.get("start_param", 0)) - 2 * math.pi) < 1e-3,
                             "layer": lname,
                             "color": color,
+                            "lineweight": lw,
                         }
                     )
             except Exception:
@@ -3099,7 +3692,7 @@ def extract_ge_sheet_geometry(payload: dict[str, object]) -> dict[str, object]:
                     if is_solid and len(pts) <= 8:
                         entities.append({"type": "SOLID", "points": pts, "layer": lname, "color": color})
                     else:
-                        entities.append({"type": "POLYLINE", "points": pts, "closed": True, "layer": lname, "color": color})
+                        entities.append({"type": "POLYLINE", "points": pts, "closed": True, "layer": lname, "color": color, "lineweight": lw})
 
     for ent in doc.modelspace():
         try:
@@ -3116,7 +3709,6 @@ def extract_ge_sheet_geometry(payload: dict[str, object]) -> dict[str, object]:
         "entities": entities,
         "layers": [[name, color] for name, color in used_layers.items()],
     }
-
 
 def _ollama_model_catalog() -> dict[str, object]:
     request = Request(OLLAMA_TAGS_URL, headers={"Accept": "application/json"})
@@ -3168,7 +3760,7 @@ def get_ocr() -> RapidOCR:
 
 
 _LEG_CUE_RE = re.compile(
-    r"\b(?:thence|thereafter|next|finally|lastly|then)\b",
+    r"\b(?:thence|thereafter|finally|lastly)\b",
     re.IGNORECASE,
 )
 _UNFINISHED_TARGET_RE = re.compile(
@@ -3496,7 +4088,7 @@ def _estimate_skew_angle(gray: np.ndarray) -> float:
 def _prepare_ocr_variants(image: np.ndarray) -> list[np.ndarray]:
     height, width = image.shape[:2]
     longest = max(height, width)
-    scale = 2200 / longest if longest < 2200 else min(1.0, 3000 / longest)
+    scale = 2000 / longest if longest < 1800 else min(1.0, 2200 / longest)
     if scale != 1.0:
         image = cv2.resize(
             image,
@@ -3510,21 +4102,11 @@ def _prepare_ocr_variants(image: np.ndarray) -> list[np.ndarray]:
         image = _rotate_bound(image, skew_angle)
         gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
 
-    enhanced = cv2.createCLAHE(clipLimit=2.2, tileGridSize=(8, 8)).apply(gray)
-    high_scale = min(1.8, 3000 / max(enhanced.shape))
-    high_resolution = cv2.resize(
-        enhanced,
-        (
-            round(enhanced.shape[1] * high_scale),
-            round(enhanced.shape[0] * high_scale),
-        ),
-        interpolation=cv2.INTER_CUBIC,
-    ) if high_scale > 1.01 else enhanced
+    enhanced = cv2.createCLAHE(clipLimit=1.8, tileGridSize=(8, 8)).apply(gray)
+    blurred = cv2.GaussianBlur(enhanced, (0, 0), 1.0)
+    crisp = cv2.addWeighted(enhanced, 1.35, blurred, -0.35, 0)
 
-    blurred = cv2.GaussianBlur(high_resolution, (0, 0), 1.2)
-    sharpened = cv2.addWeighted(high_resolution, 1.45, blurred, -0.45, 0)
-
-    kernel_size = max(15, min(61, round(max(gray.shape) * 0.025)))
+    kernel_size = max(15, min(51, round(max(gray.shape) * 0.025)))
     if kernel_size % 2 == 0:
         kernel_size += 1
     background_kernel = cv2.getStructuringElement(
@@ -3533,7 +4115,6 @@ def _prepare_ocr_variants(image: np.ndarray) -> list[np.ndarray]:
     )
     background = cv2.morphologyEx(gray, cv2.MORPH_CLOSE, background_kernel)
     flattened = cv2.divide(gray, np.maximum(background, 1), scale=255)
-    flattened = cv2.createCLAHE(clipLimit=1.8, tileGridSize=(8, 8)).apply(flattened)
     adaptive = cv2.adaptiveThreshold(
         flattened,
         255,
@@ -3545,9 +4126,8 @@ def _prepare_ocr_variants(image: np.ndarray) -> list[np.ndarray]:
 
     return [
         cv2.cvtColor(variant, cv2.COLOR_GRAY2BGR)
-        for variant in (enhanced, high_resolution, sharpened, adaptive)
+        for variant in (crisp, adaptive)
     ]
-
 
 def _suppress_red_stamps(image: np.ndarray) -> np.ndarray:
     """Inpaint saturated red stamp pixels before converting the scan to grayscale."""
@@ -3651,24 +4231,28 @@ def _known_word_ratio(text: str) -> float:
 
 
 def _is_fast_ready(text: str, confidence: float, variant_index: int) -> bool:
-    """Can the remaining pre-processing passes be skipped?
-
-    A title page ends its technical description at the point of beginning, so a
-    pass that already found that closing leg (and reads real words with decent
-    confidence) does not need the other variants, which cost about ten seconds
-    each. A near-complete traverse from a second pass is accepted too, so a
-    cropped bearing block still finishes quickly.
-    """
     if confidence < _FAST_ACCEPT_MIN_CONFIDENCE:
         return False
     legs = list(_THENCE_LEG_RE.finditer(text))
-    if len(legs) < 3:
-        return False
-    closing = (legs[-1].group("target") or "").lower()
-    if "beginning" in closing or re.search(r"\bpoint\s+1\b", closing):
-        return _known_word_ratio(text) >= 0.6
-    return variant_index >= 2 and len(legs) >= 5 and _known_word_ratio(text) >= 0.8
-
+    if len(legs) >= 3:
+        closing = (legs[-1].group("target") or "").lower()
+        if "beginning" in closing or re.search(r"\bpoint\s+1\b", closing):
+            return _known_word_ratio(text) >= 0.55
+        return variant_index >= 1 and len(legs) >= 4 and _known_word_ratio(text) >= 0.7
+    tabular_legs = re.findall(
+        r"^\s*\d{1,3}\s*[-–—]\s*\d{1,3}\s+[NS]\.?\s*\d{1,2}",
+        text,
+        re.IGNORECASE | re.MULTILINE,
+    )
+    if len(tabular_legs) >= 3:
+        return True
+    if confidence >= 0.72 and re.search(
+        r"\b(?:TRANSFER\s+CERTIFICATE\s+OF\s+TITLE|MEMORANDUM\s+OF\s+ENCUMBRANCES)\b",
+        text,
+        re.IGNORECASE,
+    ) and not re.search(r"\b(?:BEARINGS?\s+DISTANCES?|THENCE)\b", text, re.IGNORECASE):
+        return True
+    return False
 
 def scan_image_array_with_details(
     image: np.ndarray,
@@ -3935,6 +4519,7 @@ class ScanHandler(BaseHTTPRequestHandler):
                 "lines": lines,
                 "warnings": issues,
                 "encumbrances": extract_encumbrances(raw_text),
+                "owner": _extract_registered_owner(raw_text),
             },
         )
 
@@ -4067,6 +4652,7 @@ class ScanHandler(BaseHTTPRequestHandler):
                 "raw_text": raw_text,
                 "warnings": issues,
                 "encumbrances": extract_encumbrances(raw_text),
+                "owner": _extract_registered_owner(raw_text),
             },
         )
 
@@ -4108,6 +4694,7 @@ class ScanHandler(BaseHTTPRequestHandler):
                 "text": text or payload["text"].strip(),
                 "warnings": warnings,
                 "encumbrances": extract_encumbrances(payload["text"]),
+                "owner": _extract_registered_owner(payload["text"]),
             },
         )
 
