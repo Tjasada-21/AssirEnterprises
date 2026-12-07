@@ -1,4 +1,5 @@
 from __future__ import annotations
+import time
 
 import argparse
 import base64
@@ -9,6 +10,7 @@ import math
 import os
 import re
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime
 from functools import lru_cache
 from itertools import product
@@ -33,8 +35,8 @@ MAX_TEXT_BYTES = 2 * 1024 * 1024
 ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp"}
 OLLAMA_CHAT_URL = "http://127.0.0.1:11434/api/chat"
 OLLAMA_TAGS_URL = "http://127.0.0.1:11434/api/tags"
-VISION_MODEL = "qwen2.5vl:3b"
-MAX_VISION_IMAGE_EDGE = 1536
+VISION_MODEL = os.environ.get("OLLAMA_VISION_MODEL", "qwen3.5:4b")
+MAX_VISION_IMAGE_EDGE = 1152
 _OCR_ENGINE: RapidOCR | None = None
 _OCR_DEBUG = os.environ.get("TITLE_OCR_DEBUG", "").lower() in {"1", "true", "yes"}
 if _OCR_DEBUG:
@@ -228,8 +230,14 @@ _BEARING_PATTERN = re.compile(
     r"(?P<ns>NORTH|SOUTH|N|S)\.?\s*"
     r"(?:"
     r"(?P<deg>[0-9IlOoQqZzSsGgBb]{1,2})\s*(?:°|º|deg(?:rees?)?\.?|d\.?|o\.?)(?![A-Za-z])\s*"
-    r"(?:(?P<minutes>[0-9IlOoQqZzSsGgBb]{1,2})\s*(?:['`´‘’′]|min(?:utes?)?\.?)?\s*)?"
-    r"(?:(?P<seconds>[0-9IlOoQqZzSsGgBb]{1,2}(?:\.[0-9]+)?)\s*(?:[\"″”]|sec(?:onds?)?\.?)?\s*)?"
+    r"(?:(?P<minutes>[0-9IlOoQqZzSsGgBb]{1,2})\s*"
+    r"(?:"
+    r"(?:['`´‘’′]|min(?:utes?)?\.?)\s*(?:(?P<seconds>[0-9IlOoQqZzSsGgBb]{1,2}(?:\.[0-9]+)?)\s*(?:[\"″”]|sec(?:onds?)?\.?)?\s*)?"
+    r"|"
+    r"(?P<sec_only_quote>[\"″”])\s*"
+    r"|"
+    r"(?:\s+(?P<seconds2>[0-9IlOoQqZzSsGgBb]{1,2}(?:\.[0-9]+)?)\s*(?:[\"″”]|sec(?:onds?)?\.?)?\s*)?"
+    r"))?"
     r"|"
     r"(?P<hdeg>[0-9]{1,2})\s*[-:]\s*(?P<hmin>[0-9]{1,2})(?:\s*[-:]\s*(?P<hsec>[0-9]{1,2}(?:\.[0-9]+)?))?\s*"
     r"|"
@@ -277,7 +285,7 @@ _PHRASE_REPAIRS = (
         "containing an area of",
     ),
     (
-        re.compile(r"\b(?:thenoe|thoace|thcnce|thence|therence|theence|tnence)\b", re.IGNORECASE),
+        re.compile(r"\b(?:thenoe|thoace|thcnce|thence|therence|theence|tnence|thoxco|thoxc|thonco|thonce)\b", re.IGNORECASE),
         "thence",
     ),
     (
@@ -714,7 +722,7 @@ def _normalize_survey_plan_codes(text: str) -> str:
 def _normalize_bearing(match: re.Match[str]) -> str:
     raw_deg = match.group("deg") or match.group("hdeg") or match.group("sdeg") or ""
     raw_min = match.group("minutes") or match.group("hmin") or match.group("smin") or "00"
-    raw_sec = match.group("seconds") or match.group("hsec") or match.group("ssec") or "00"
+    raw_sec = match.group("seconds") or match.group("seconds2") or match.group("hsec") or match.group("ssec") or "00"
     degree_text = _measurement_digits(raw_deg)
     minute_text = _measurement_digits(raw_min)
     second_text = _measurement_digits(raw_sec)
@@ -788,7 +796,13 @@ def _normalize_bearings_and_distances(text: str) -> str:
     text = re.sub(r"([EW])\.{2,}", r"\1.", text, flags=re.IGNORECASE)
     # Fix classic OCR upside-down W -> M at the end of a bearing before a distance
     text = re.sub(
-        r"(\b[NS]\.?\s*\d{1,2}\s*(?:°|º|deg(?:rees?)?\.?|d\.?)\s*\d{1,2}\s*'?(?:\s*\d{1,2}(?:\.\d+)?\s*\"?)?\s+)M\.?(\s+\d)",
+        r"(\b(?:NORTH|SOUTH|[NS])\.?\s*[0-9IlOo]{1,2}\s*)(?:doc|dor|dog|dot|deq|dcg|cleg)\.?(\s*[0-9IlOo])",
+        r"\1deg.\2",
+        text,
+        flags=re.IGNORECASE,
+    )
+    text = re.sub(
+        r"(\b[NS]\.?\s*\d{1,2}\s*(?:°|º|deg(?:rees?)?\.?|d\.?)\s*\d{1,2}\s*['!`´‘’′]?(?:\s*\d{1,2}(?:\.\d+)?\s*\"?)?\s+)[MNH]\.?(\s*,?\s*[\"'`]?\d)",
         r"\1W.\2",
         text,
         flags=re.IGNORECASE,
@@ -828,11 +842,12 @@ def _strip_scan_artifacts(text: str) -> str:
     text = _strip_markdown_formatting(text)
     text = text.translate(_FULLWIDTH_TRANSLATION)
     text = re.sub(
-        r"\b((?:PCS|PSD|BSD|CSD|CAD|PLS|PSU|FLS))\s*-\s*\r?\n\s*(?=[A-Z]?\d)",
+        r"\b((?:PCS|PSD|BSD|CSD|CCS|CAD|PLS|PSU|FLS|SWO|GSS|MSI|MSA|FPA|IGPSI|AP|AS|RS|SP|CN|VS|BS|CS|TS|NR|IL|SI))\s*-\s*\r?\n\s*(?=[A-Z]?\d)",
         r"\1-",
         text,
         flags=re.IGNORECASE,
     )
+    text = _rejoin_wrapped_identifiers(text)
     text = _DOT_LEADER_RE.sub(" ", text)
     text = re.sub(r"[ \t]+", " ", text)
     text = re.sub(r"\s*\|\s*", " | ", text)
@@ -1012,13 +1027,13 @@ _BOUNDING_CLAUSE_START_RE = re.compile(
 _THENCE_LEG_RE = re.compile(
     r"\b(?:thence|thereafter|next|finally|lastly|then|following)\s*,?\s*"
     r"(?:along\s+[^,;]{1,40},?\s*)?"
-    r"(?P<ns>[NS])\.?\s*(?P<deg>\d{1,2})\s*(?:(?:deg(?:rees?)?\.?|d\.?|°|º|o(?=\s|\d))\s*|[-:]\s*)?"
+    r"(?P<ns>NORTH|SOUTH|N|S)\.?\s*(?P<deg>\d{1,2})\s*(?:(?:deg(?:rees?)?\.?|d\.?|°|º|o(?=\s|\d))\s*|[-:]\s*)?"
     r"(?:(?P<minutes>\d{1,2}(?:\.\d+)?)\s*(?:['′`´]|min(?:utes?)?\.?)?\s*(?:[-:]\s*)?)?"
     r"(?:(?P<seconds>\d{1,2}(?:\.\d+)?)\s*(?:[\"″]|sec(?:onds?)?\.?)?\s*)?"
-    r"(?P<ew>[EW])\.?\s*,?\s*"
+    r"(?P<ew>EAST|WEST|E|W)\.?\s*[,;:\"'`]*\s*"
     r"(?:(?:for\s+)?(?:a\s+)?distance\s+of\s+)?"
-    r"(?P<distance>(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)"
-    r"(?:\s*(?:meters?|metres?|mts?\.?|mtrs?\.?|m\.?)(?![A-Z]))?"
+    r"(?P<distance>(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\.?\s*"
+    r"(?:(?:meters?|metres?|mts?\.?|mtrs?\.?|m\.?)(?![A-Z]))?"
     r"(?:\s*,?\s*(?:more\s+or\s+less|along\s+[^,;]{1,40})\s*,?)*"
     r"(?:\s+to\s+(?P<target>(?:the\s+)?(?:point|corner|cor\.?|pt\.?)\s*(?:marked\s*)?(?:of\s+)?(?:the\s+)?(?:beginning|[\"'\u201c\u201d]?\s*\d+[\"'\u201c\u201d]?)))?",
     re.IGNORECASE,
@@ -1186,6 +1201,359 @@ def _traverse_self_intersects(legs: list[dict[str, object]]) -> bool:
     return False
 
 
+
+
+_OCR_DIGIT_CONFUSIONS: dict[str, tuple[str, ...]] = {
+    "0": ("6", "8", "9"),
+    "1": ("7", "4"),
+    "2": ("7", "3"),
+    "3": ("5", "8", "2"),
+    "4": ("1", "9"),
+    "5": ("3", "6", "8"),
+    "6": ("0", "5", "8"),
+    "7": ("1", "2"),
+    "8": ("3", "5", "6", "0"),
+    "9": ("0", "4", "8"),
+}
+
+
+def _has_hairpin_spike_check(legs: list[dict[str, object]]) -> bool:
+    if len(legs) < 3:
+        return False
+    dirs: list[tuple[float, float]] = []
+    for leg in legs:
+        rad = math.radians(_leg_azimuth(leg))
+        dirs.append((math.sin(rad), math.cos(rad)))
+    n = len(dirs)
+    for i in range(n):
+        ax, ay = dirs[i]
+        bx, by = dirs[(i + 1) % n]
+        if ax * bx + ay * by < -0.985:
+            return True
+    return False
+
+
+def _bearing_from_vector(dx: float, dy: float) -> dict[str, object] | None:
+    dist = math.hypot(dx, dy)
+    if not math.isfinite(dist) or dist < 1e-6:
+        return None
+    az = (math.degrees(math.atan2(dx, dy)) + 360.0) % 360.0
+    if az < 90.0:
+        ns, ew, q = "N", "E", az
+    elif az < 180.0:
+        ns, ew, q = "S", "E", 180.0 - az
+    elif az < 270.0:
+        ns, ew, q = "S", "W", az - 180.0
+    else:
+        ns, ew, q = "N", "W", 360.0 - az
+    total_sec = round(q * 3600.0)
+    deg = total_sec // 3600
+    rem = total_sec % 3600
+    mins = rem // 60
+    secs = rem % 60
+    return {
+        "ns": ns,
+        "deg": int(deg),
+        "minutes": f"{mins:02d}",
+        "seconds": f"{secs:02d}",
+        "ew": ew,
+        "distance": f"{dist:.2f}",
+    }
+
+
+def _repair_single_leg_universal(
+    legs: list[dict[str, object]],
+    stated_area: float | None = None,
+) -> list[dict[str, object]]:
+    # Stage 1: Visual OCR digit swaps. Stage 2: Exact single-leg closing vector from the other N-1 legs.
+    if len(legs) < 3 or any(leg.get("ew") is None for leg in legs):
+        return legs
+    perim = sum(float(leg["distance"]) for leg in legs) or 1.0
+    tol = max(0.08, perim * 0.005)
+    base_err = _traverse_closure(legs)
+    base_area = _traverse_area(legs)
+    base_area_ok = (
+        stated_area is None
+        or (stated_area > 0 and abs(base_area - stated_area) / stated_area <= 0.04)
+    )
+    if (
+        base_err <= tol
+        and base_area_ok
+        and not _traverse_self_intersects(legs)
+        and not _has_hairpin_spike_check(legs)
+    ):
+        return legs
+
+    best_digit: tuple[float, list[dict[str, object]]] | None = None
+    for idx, leg in enumerate(legs):
+        try:
+            orig_dist = float(leg["distance"])
+        except (TypeError, ValueError):
+            continue
+        dist_str = f"{orig_dist:.2f}"
+        digit_positions = [pos for pos, ch in enumerate(dist_str) if ch.isdigit()]
+        dist_candidates: set[float] = set()
+        for p1 in digit_positions:
+            for alt1 in _OCR_DIGIT_CONFUSIONS.get(dist_str[p1], ()):
+                s1 = dist_str[:p1] + alt1 + dist_str[p1 + 1 :]
+                dist_candidates.add(float(s1))
+                for p2 in digit_positions:
+                    if p2 <= p1:
+                        continue
+                    for alt2 in _OCR_DIGIT_CONFUSIONS.get(dist_str[p2], ()):
+                        s2 = s1[:p2] + alt2 + s1[p2 + 1 :]
+                        dist_candidates.add(float(s2))
+
+        for new_d in dist_candidates:
+            if new_d <= 0 or new_d > 5000 or abs(new_d - orig_dist) < 1e-6:
+                continue
+            cand = [dict(item) for item in legs]
+            cand[idx]["distance"] = f"{new_d:.2f}"
+            if _traverse_self_intersects(cand) or _has_hairpin_spike_check(cand):
+                continue
+            err = _traverse_closure(cand)
+            area = _traverse_area(cand)
+            area_ok = (
+                stated_area is None
+                or (stated_area > 0 and abs(area - stated_area) / stated_area <= 0.03)
+            )
+            if err <= tol and err < base_err * 0.25 and area_ok:
+                score = err * 100.0 + (abs(area - stated_area) if stated_area else 0.0)
+                if best_digit is None or score < best_digit[0]:
+                    best_digit = (score, cand)
+
+        for field, max_val in (("deg", 90), ("minutes", 59)):
+            try:
+                orig_val = int(leg[field])
+            except (TypeError, ValueError):
+                continue
+            val_str = f"{orig_val:02d}"
+            for pos in (0, 1):
+                for alt in _OCR_DIGIT_CONFUSIONS.get(val_str[pos], ()):
+                    new_val = int(val_str[:pos] + alt + val_str[pos + 1 :])
+                    if new_val > max_val or new_val == orig_val:
+                        continue
+                    cand = [dict(item) for item in legs]
+                    cand[idx][field] = f"{new_val:02d}" if field == "minutes" else new_val
+                    if _traverse_self_intersects(cand) or _has_hairpin_spike_check(cand):
+                        continue
+                    err = _traverse_closure(cand)
+                    area = _traverse_area(cand)
+                    area_ok = (
+                        stated_area is None
+                        or (stated_area > 0 and abs(area - stated_area) / stated_area <= 0.03)
+                    )
+                    if err <= tol and err < base_err * 0.25 and area_ok:
+                        score = err * 100.0 + (abs(area - stated_area) if stated_area else 0.0)
+                        if best_digit is None or score < best_digit[0]:
+                            best_digit = (score, cand)
+
+    if best_digit is not None:
+        return best_digit[1]
+
+    vecs = [
+        (
+            float(l["distance"]) * math.sin(math.radians(_leg_azimuth(l))),
+            float(l["distance"]) * math.cos(math.radians(_leg_azimuth(l))),
+        )
+        for l in legs
+    ]
+    total_dx = sum(v[0] for v in vecs)
+    total_dy = sum(v[1] for v in vecs)
+
+    best_res: tuple[float, list[dict[str, object]]] | None = None
+    for idx, orig in enumerate(legs):
+        need_dx = vecs[idx][0] - total_dx
+        need_dy = vecs[idx][1] - total_dy
+        solved = _bearing_from_vector(need_dx, need_dy)
+        if not solved:
+            continue
+        solved_dist = float(solved["distance"])
+        if solved_dist < 0.1 or solved_dist > 10000:
+            continue
+        orig_dist = float(orig["distance"])
+        orig_az = _leg_azimuth(orig)
+        solved_az = _leg_azimuth(solved)
+        ang_diff = abs(((solved_az - orig_az + 180.0) % 360.0) - 180.0)
+        dist_rel = abs(solved_dist - orig_dist) / max(orig_dist, solved_dist, 1.0)
+
+        variants: list[tuple[str, dict[str, object], float]] = []
+        if ang_diff <= 1.5:
+            v_dist = dict(orig)
+            v_dist["distance"] = f"{solved_dist:.2f}"
+            variants.append(("distance", v_dist, 0.0))
+        if dist_rel <= 0.03 or abs(solved_dist - orig_dist) <= 0.15:
+            v_bear = dict(orig)
+            v_bear.update({k: solved[k] for k in ("ns", "deg", "minutes", "seconds", "ew")})
+            variants.append(("bearing", v_bear, 0.5))
+        v_both = dict(orig)
+        v_both.update(solved)
+        variants.append(("both", v_both, 1.5))
+
+        for mode, rep_leg, penalty in variants:
+            cand = [dict(item) for item in legs]
+            cand[idx] = rep_leg
+            if _traverse_self_intersects(cand) or _has_hairpin_spike_check(cand):
+                continue
+            err = _traverse_closure(cand)
+            if err > max(0.15, perim * 0.008):
+                continue
+            area = _traverse_area(cand)
+            area_pct = (
+                abs(area - stated_area) / stated_area * 100.0
+                if (stated_area is not None and stated_area > 0)
+                else None
+            )
+            if area_pct is not None and area_pct > 3.5:
+                continue
+
+            dist_edits = _edit_distance(f"{orig_dist:.2f}", f"{float(rep_leg['distance']):.2f}", 4)
+            deg_edits = _edit_distance(f"{int(orig['deg']):02d}", f"{int(rep_leg['deg']):02d}", 3)
+            min_edits = _edit_distance(str(orig["minutes"]).zfill(2), str(rep_leg["minutes"]).zfill(2), 3)
+            q_flips = int(orig["ns"] != rep_leg["ns"]) + int(orig["ew"] != rep_leg["ew"])
+
+            plausible = False
+            if mode == "distance":
+                plausible = dist_edits <= 2 or (area_pct is not None and area_pct <= 1.5)
+            elif mode == "bearing":
+                plausible = (
+                    (q_flips >= 1 and deg_edits == 0 and min_edits <= 1)
+                    or (deg_edits + min_edits <= 2)
+                    or (area_pct is not None and area_pct <= 1.5)
+                )
+            else:
+                plausible = (
+                    area_pct is not None
+                    and area_pct <= 1.5
+                    and (dist_edits <= 2 or (deg_edits + min_edits <= 2 and dist_rel <= 0.15))
+                )
+            if not plausible:
+                continue
+
+            score = (
+                penalty
+                + dist_edits * 1.2
+                + deg_edits * 1.5
+                + min_edits * 0.8
+                + q_flips * 1.0
+                + (area_pct or 0.0) * 2.0
+                + err * 25.0
+            )
+            if best_res is None or score < best_res[0]:
+                best_res = (score, cand)
+
+    return best_res[1] if best_res is not None else legs
+
+
+def _gen_single_leg_ocr_mutations(leg: dict[str, object]) -> list[dict[str, object]]:
+    muts: list[dict[str, object]] = []
+    ns = str(leg["ns"])
+    ew = str(leg["ew"])
+    for new_ns, new_ew in ((ns, "W" if ew == "E" else "E"), ("S" if ns == "N" else "N", ew)):
+        c = dict(leg)
+        c["ns"], c["ew"] = new_ns, new_ew
+        muts.append(c)
+    try:
+        orig_d = float(leg["distance"])
+    except (TypeError, ValueError):
+        orig_d = 0.0
+    if orig_d > 0:
+        ds = f"{orig_d:.2f}"
+        for p, ch in enumerate(ds):
+            if ch.isdigit():
+                for alt in _OCR_DIGIT_CONFUSIONS.get(ch, ()):
+                    nd = float(ds[:p] + alt + ds[p + 1 :])
+                    if 0.05 < nd <= 5000:
+                        c = dict(leg)
+                        c["distance"] = f"{nd:.2f}"
+                        muts.append(c)
+    for field, mx in (("deg", 90), ("minutes", 59)):
+        try:
+            ov = int(leg[field])
+        except (TypeError, ValueError):
+            continue
+        vs = f"{ov:02d}"
+        for p in (0, 1):
+            for alt in _OCR_DIGIT_CONFUSIONS.get(vs[p], ()):
+                nv = int(vs[:p] + alt + vs[p + 1 :])
+                if nv <= mx and nv != ov:
+                    c = dict(leg)
+                    c[field] = f"{nv:02d}" if field == "minutes" else nv
+                    muts.append(c)
+    return muts
+
+
+def _repair_two_leg_ocr_digits(
+    legs: list[dict[str, object]],
+    stated_area: float | None = None,
+) -> list[dict[str, object]]:
+    # Jointly heal TWO simultaneous single-slip OCR errors (e.g. 1 digit slip + 1 quadrant flip)
+    # strictly guarded by tight closure AND <= 1.5% stated-area match.
+    if (
+        len(legs) < 4
+        or len(legs) > 12
+        or not stated_area
+        or stated_area <= 0
+        or any(leg.get("ew") is None for leg in legs)
+    ):
+        return legs
+    perim = sum(float(l["distance"]) for l in legs) or 1.0
+    tol = max(0.08, perim * 0.004)
+    base_err = _traverse_closure(legs)
+    base_area = _traverse_area(legs)
+    if (
+        base_err <= tol
+        and abs(base_area - stated_area) / stated_area <= 0.03
+        and not _traverse_self_intersects(legs)
+        and not _has_hairpin_spike_check(legs)
+    ):
+        return legs
+
+    orig_vecs = [
+        (
+            float(l["distance"]) * math.sin(math.radians(_leg_azimuth(l))),
+            float(l["distance"]) * math.cos(math.radians(_leg_azimuth(l))),
+        )
+        for l in legs
+    ]
+    tot_dx = sum(v[0] for v in orig_vecs)
+    tot_dy = sum(v[1] for v in orig_vecs)
+
+    mut_vecs: list[list[tuple[dict[str, object], float, float]]] = []
+    for i, l in enumerate(legs):
+        ox, oy = orig_vecs[i]
+        items: list[tuple[dict[str, object], float, float]] = []
+        for m in _gen_single_leg_ocr_mutations(l):
+            r = math.radians(_leg_azimuth(m))
+            d = float(m["distance"])
+            items.append((m, d * math.sin(r) - ox, d * math.cos(r) - oy))
+        mut_vecs.append(items)
+
+    best: tuple[float, list[dict[str, object]]] | None = None
+    n = len(legs)
+    for i in range(n):
+        for j in range(i + 1, n):
+            for mi, dix, diy in mut_vecs[i]:
+                rem_x = tot_dx + dix
+                rem_y = tot_dy + diy
+                for mj, djx, djy in mut_vecs[j]:
+                    err = math.hypot(rem_x + djx, rem_y + djy)
+                    if err > tol or err >= base_err * 0.25:
+                        continue
+                    cand = [dict(item) for item in legs]
+                    cand[i] = mi
+                    cand[j] = mj
+                    if _traverse_self_intersects(cand) or _has_hairpin_spike_check(cand):
+                        continue
+                    area = _traverse_area(cand)
+                    area_pct = abs(area - stated_area) / stated_area * 100.0
+                    if area_pct <= 1.5:
+                        score = err * 100.0 + area_pct * 10.0
+                        if best is None or score < best[0]:
+                            best = (score, cand)
+    return best[1] if best is not None else legs
+
+
 def _repair_leg_directions(
     legs: list[dict[str, object]],
     stated_area: float | None = None,
@@ -1270,17 +1638,17 @@ def _is_non_plottable_tax_declaration(text: str) -> bool:
 
 _ETITLE_LINE_ID_RE = re.compile(
     r"^\s*\|?\s*(?:(?:LINE|CORNER|COR\.?|PT\.?)\s*)?"
-    r"(?P<start>\d{1,3})\s*(?:[-–—]|to|\|)\s*(?P<end>\d{1,3})\s*\|?\s*(?P<body>.*)$",
+    r"(?P<start>\d{1,3})\s*(?:[-–—]|to|\|)\s*(?P<end>\d{1,3})(?=\s|\||$)\s*\|?\s*(?P<body>.*)$",
     re.IGNORECASE,
 )
 _ETITLE_BOUNDARY_ID_RE = re.compile(
     r"^\s*\|?\s*(?:(?:LINES?|CORNERS?|COR\.?|PT\.?)\s*)?"
-    r"(?P<points>\d{1,3}(?:\s*(?:[-–—]|to)\s*\d{1,3})+)\s*\|?\s*(?P<body>.*)$",
+    r"(?P<points>\d{1,3}(?:\s*(?:[-–—]|to)\s*\d{1,3})+)(?=\s|\||$)\s*\|?\s*(?P<body>.*)$",
     re.IGNORECASE,
 )
 _ETITLE_DIR_TOKEN = (
     r"(?:NORTH\s*[- ]?\s*WEST|NORTH\s*[- ]?\s*EAST|SOUTH\s*[- ]?\s*WEST|SOUTH\s*[- ]?\s*EAST|"
-    r"NORTHWEST|NORTHEAST|SOUTHWEST|SOUTHEAST|NORTH|SOUTH|EAST|WEST|NW|NE|SW|SE|N|S|E|W)"
+    r"NORTHWEST|NORTHEAST|SOUTHWEST|SOUTHEAST|NORTH|SOUTH|EAST|WEST|N\.?W\.?|N\.?E\.?|S\.?W\.?|S\.?E\.?|N|S|E|W)"
 )
 _ETITLE_DIR_PREFIX_RE = re.compile(
     rf"^(?P<dirs>{_ETITLE_DIR_TOKEN}\.?(?:\s*(?:,|&|/|AND)\s*{_ETITLE_DIR_TOKEN}\.?)*)\s+(?P<adj>.+)$",
@@ -1295,7 +1663,7 @@ _TABULAR_HEADER_RE = re.compile(
 
 def _join_plan_number_wraps(text: str) -> str:
     return re.sub(
-        r"\b((?:PCS|PSD|BSD|CSD|CAD|PLS|PSU|FLS))\s*-\s*\r?\n\s*(?=[A-Z]?\d)",
+        r"\b((?:PCS|PSD|BSD|CSD|CCS|CAD|PLS|PSU|FLS|SWO|GSS|MSI|MSA|FPA|IGPSI|AP|AS|RS|SP|CN|VS|BS|CS|TS|NR|IL|SI))\s*-\s*\r?\n\s*(?=[A-Z]?\d)",
         r"\1-",
         text,
         flags=re.IGNORECASE,
@@ -1390,7 +1758,7 @@ def _parse_tabular_leg(row: str) -> dict[str, object] | None:
         ns = "N" if bearing_match.group("ns").upper().startswith("N") else "S"
         raw_deg = bearing_match.group("deg") or bearing_match.group("hdeg") or bearing_match.group("sdeg") or "0"
         raw_min = bearing_match.group("minutes") or bearing_match.group("hmin") or bearing_match.group("smin") or "00"
-        raw_sec = bearing_match.group("seconds") or bearing_match.group("hsec") or bearing_match.group("ssec") or "00"
+        raw_sec = bearing_match.group("seconds") or bearing_match.group("seconds2") or bearing_match.group("hsec") or bearing_match.group("ssec") or "00"
         degree = _measurement_digits(raw_deg)
         minutes = _measurement_digits(raw_min)
         seconds = _measurement_digits(raw_sec)
@@ -1398,7 +1766,7 @@ def _parse_tabular_leg(row: str) -> dict[str, object] | None:
         bearing_end = bearing_match.end()
     else:
         incomplete = re.search(
-            r"(?P<ns>[NS])\.?\s*(?P<deg>\d{1,2})\s*"
+            r"(?P<ns>NORTH|SOUTH|N|S)\.?\s*(?P<deg>\d{1,2})\s*"
             r"(?:deg(?:rees?)?\.?|d\.?|°|º)\s*"
             r"(?P<minutes>\d{1,2})\s*['`´‘’′]?(?:\s*\d{1,2}\s*\"?)?(?:\s+[A-Z]\.?)?",
             bearing_text,
@@ -1582,8 +1950,8 @@ def _convert_tabular_etitle(
         re.IGNORECASE,
     )
     plan_match = re.search(
-        r"\b(?:PLAN\s*(?:NO\.?)?\s*[:=]\s*)?(?P<plan>(?:(?:\(LRA\)|LRA)\s*)?"
-        r"(?:PCS|PSD|BSD|CSD|CAD|PLS|PSU|FLS)\s*-\s*[A-Z]?\d+(?:\s*-\s*[A-Z0-9]+)*)",
+        r"\b(?:PLAN\s*(?:NO\.?)?\s*[:=]\s*)?(?P<plan>(?:(?:\(LRA\)|LRA|\(LRC\)|LRC)\s*)?"
+        r"(?:PCS|PSD|BSD|CSD|CCS|CAD|PLS|PSU|FLS|SWO|GSS|MSI|MSA|FPA|IGPSI|AP|AS|RS|SP|CN|VS|BS|CS|TS|NR|IL|SI)\s*-\s*[A-Z]?\d+(?:\s*-\s*[A-Z0-9]+)*)",
         mother_text,
         re.IGNORECASE,
     )
@@ -1615,7 +1983,7 @@ def _convert_tabular_etitle(
 
     sections: list[str] = []
     tct_m = re.search(
-        r"\b(?:TCT|OCT|TRANSFER\s+CERTIFICATE\s+OF\s+TITLE|ORIGINAL\s+CERTIFICATE\s+OF\s+TITLE)\s*(?:NO\.?|#)?\s*[:#]?\s*([A-Z0-9-]+)",
+        r"\b(?:TCT|OCT|CCT|CLOA|EP|KOT|KPT|TRANSFER\s+CERTIFICATE\s+OF\s+TITLE|ORIGINAL\s+CERTIFICATE\s+OF\s+TITLE|CONDOMINIUM\s+CERTIFICATE\s+OF\s+TITLE|CERTIFICATE\s+OF\s+LAND\s+OWNERSHIP\s+AWARD|EMANCIPATION\s+PATENT|(?:RESIDENTIAL\s+|AGRICULTURAL\s+|SPECIAL\s+|MISCELLANEOUS\s+)?(?:FREE|HOMESTEAD|SALES)\s+PATENT|KATIBAYAN\s+NG\s+(?:ORIHINAL\s+NA|PAGLILIPAT\s+NG)\s+TITULO|PATENT)\s*(?:NO\.?|BLG\.?|#)?\s*[:#]?\s*([A-Z0-9][A-Z0-9-]{2,})",
         mother_text,
         re.IGNORECASE,
     )
@@ -1743,6 +2111,8 @@ def _convert_tabular_etitle(
         return None
     parsed_legs = _strip_leaked_tie_leg(parsed_legs, issues)
     parsed_legs = _repair_leg_directions(parsed_legs, area)
+    parsed_legs = _repair_single_leg_universal(parsed_legs, area)
+    parsed_legs = _repair_two_leg_ocr_digits(parsed_legs, area)
     for leg in parsed_legs:
         target = int(str(leg["target"]))
         destination = "the point of beginning" if target == 1 else f"point {target}"
@@ -2257,7 +2627,7 @@ def summarize_title_for_plotting(
             match
             for match in re.finditer(
                 r"\bLot\s+(?:No\.?\s*[:#]?\s*(?:Lot\s+)?)?"
-                r"(?P<lot>[A-Z0-9][A-Z0-9-]*"
+                r"(?!NO\b)(?P<lot>[A-Z0-9][A-Z0-9-]*"
                 r"(?:\s*,\s*(?:Block|Blk\.?)\s+[A-Z0-9-]+)?)",
                 flat,
                 re.IGNORECASE,
@@ -2270,7 +2640,7 @@ def summarize_title_for_plotting(
         (
             match
             for match in re.finditer(
-                r"\b(?:(?:\(LRA\)|LRA)\s*)?(?:PCS|PSD|BSD|CSD|CAD|PLS|PSU|FLS)"
+                r"\b(?:(?:\(LRA\)|LRA|\(LRC\)|LRC)\s*)?(?:PCS|PSD|BSD|CSD|CCS|CAD|PLS|PSU|FLS|SWO|GSS|MSI|MSA|FPA|IGPSI|AP|AS|RS|SP|CN|VS|BS|CS|TS|NR|IL|SI)"
                 r"(?:\s*-\s*|\s+)[A-Z]?\d{1,10}(?:(?:\s*-\s*|\s+)[A-Z0-9]{1,8})*\b",
                 flat,
                 re.IGNORECASE,
@@ -2451,6 +2821,8 @@ def summarize_title_for_plotting(
     parsed_legs = _dedupe_legs(parsed_legs)
     parsed_legs = _strip_leaked_tie_leg(parsed_legs, issues)
     parsed_legs = _repair_leg_directions(parsed_legs, stated_area)
+    parsed_legs = _repair_single_leg_universal(parsed_legs, stated_area)
+    parsed_legs = _repair_two_leg_ocr_digits(parsed_legs, stated_area)
     if issues is not None:
         issues.extend(_traverse_integrity_issues(parsed_legs))
 
@@ -2483,7 +2855,7 @@ def summarize_title_for_plotting(
 
     area_match = re.search(
         r"\bcontaining\s+an\s+area\s+of\s+"
-        r"(?P<area>.*?\b(?:square\s+met(?:er|re)s?|sq\.?\s*(?:met(?:er|re)s?|mts?\.?|m\.?)|sqm)\b)",
+        r"(?P<area>.*?\b(?:square\s+met(?:er|re)s?|sq\.?\s*(?:met(?:er|re)s?|mts?\.?|m\.?)|sqm|hectares?|has\.?|ha\.?)\b)",
         flat,
         re.IGNORECASE,
     )
@@ -2504,39 +2876,84 @@ def summarize_title_for_plotting(
     return summary
 
 
-def _encumbrance_entry_date(text: str) -> date | None:
-    match = re.search(
-        r"\b(?:dated|date|registered\s+on|entered\s+on)\s*:?\s*"
-        r"(?P<value>(?:\d{1,2}[/-]\d{1,2}[/-]\d{2,4})|"
+def _encumbrance_entry_date_info(text: str) -> tuple[str, date | None]:
+    date_val_pat = (
+        r"(?:\d{1,2}[/-]\d{1,2}[/-]\d{2,4})|"
         r"(?:\d{4}-\d{1,2}-\d{1,2})|"
         r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|"
-        r"Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|"
-        r"Dec(?:ember)?)\s+\d{1,2},?\s+\d{4})",
-        text,
-        re.IGNORECASE,
+        r"Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|"
+        r"Dec(?:ember)?)\.?\s+\d{1,2},?\s+\d{4}"
     )
-    if not match:
-        return None
-    value = match.group("value")
-    for format_string in (
-        "%m/%d/%Y",
-        "%d/%m/%Y",
-        "%m-%d-%Y",
-        "%Y-%m-%d",
-        "%B %d, %Y",
-        "%B %d %Y",
-        "%b %d, %Y",
-        "%b %d %Y",
-    ):
-        try:
-            return datetime.strptime(value, format_string).date()
-        except ValueError:
+    patterns = (
+        rf"\b(?:date\s+of\s+inscription|date\s+registered|registered\s+on|entered\s+on|inscribed\s+on|date)\s*:\s*(?P<value>{date_val_pat})",
+        rf"\b(?:dated|date\s+of\s+instrument)\s*:?\s*(?P<value>{date_val_pat})",
+    )
+    for pat in patterns:
+        match = re.search(pat, text, re.IGNORECASE)
+        if not match:
             continue
-    return None
+        value = re.sub(r"\s+", " ", match.group("value")).replace(".", "").strip()
+        for format_string in (
+            "%m/%d/%Y",
+            "%d/%m/%Y",
+            "%m-%d-%Y",
+            "%d-%m-%Y",
+            "%Y-%m-%d",
+            "%m/%d/%y",
+            "%B %d, %Y",
+            "%B %d %Y",
+            "%b %d, %Y",
+            "%b %d %Y",
+            "%B %d,%Y",
+            "%b %d,%Y",
+        ):
+            try:
+                return value, datetime.strptime(value, format_string).date()
+            except ValueError:
+                continue
+        return value, None
+    return "", None
+
+
+def _encumbrance_entry_date(text: str) -> date | None:
+    return _encumbrance_entry_date_info(text)[1]
+
+
+def _classify_encumbrance_kind(text: str) -> str:
+    lower = text.casefold()
+    if re.search(
+        r"\b(?:cancellation|cancelling|release\s+of\s+(?:real\s+estate\s+)?mortgage|"
+        r"discharge\s+of\s+mortgage|lifting\s+of|withdrawal\s+of)\b",
+        lower,
+    ):
+        return "CANCELLATION / RELEASE"
+    if re.search(
+        r"\b(?:lis\s+pendens|adverse\s+claim|notice\s+of\s+levy|\blevy\b|"
+        r"writ\s+of\s+(?:attachment|execution)|preliminary\s+injunction|"
+        r"restraining\s+order|foreclosure|sheriff'?s\s+sale|certificate\s+of\s+sale|"
+        r"expropriation|notice\s+of\s+coverage)\b",
+        lower,
+    ):
+        return "LEGAL ALERT"
+    if re.search(r"\b(?:rule\s*74|section\s*4\s*,?\s*rule\s*74|ra\s*26|republic\s+act\s+no\.?\s*26)\b", lower):
+        return "SEC. 4 RULE 74 / RA 26"
+    if re.search(r"\b(?:easement|right[\s-]+of[\s-]+way|road\s+widening|servitude)\b", lower):
+        return "EASEMENT / ROW"
+    if re.search(r"\b(?:real\s+estate\s+mortgage|mortgage|chattel\s+mortgage)\b", lower):
+        return "MORTGAGE"
+    if re.search(
+        r"\b(?:extrajudicial\s+settlement|deed\s+of\s+(?:absolute\s+|partial\s+)?sale|"
+        r"donation|partition|segregation|subdivision|consolidation)\b",
+        lower,
+    ):
+        return "CONVEYANCE / SEGREGATION"
+    if re.search(r"\b(?:lease|usufruct|restriction|homeowners|special\s+power\s+of\s+attorney)\b", lower):
+        return "RESTRICTION / LEASE"
+    return "ANNOTATION"
 
 
 def extract_encumbrances(raw_text: str) -> list[dict[str, object]]:
-    """Return Memo of Encumbrances entries without mixing their geometry into the lot."""
+    # Return Memo of Encumbrances entries across Judicial Form & eTitle formats without mixing geometry into the lot.
     memo = re.search(
         r"\bMEMORANDUM\s+OF\s+ENCUMBRANCES\b(?P<body>.*)$",
         raw_text,
@@ -2547,7 +2964,7 @@ def extract_encumbrances(raw_text: str) -> list[dict[str, object]]:
     section = memo.group("body")
     entry_matches = list(
         re.finditer(
-            r"^\s*ENTRY\s+NO\.?\s*[:#]?\s*([A-Z0-9-]+)\b",
+            r"^\s*(?:ENTRY|INSCRIPTION)\s+(?:NO\.?)?\s*[:#]?\s*([A-Z0-9-]+)\b",
             section,
             re.IGNORECASE | re.MULTILINE,
         )
@@ -2555,7 +2972,7 @@ def extract_encumbrances(raw_text: str) -> list[dict[str, object]]:
     if not entry_matches:
         entry_matches = list(
             re.finditer(
-                r"\bENTRY\s+NO\.?\s*[:#]?\s*([A-Z0-9-]+)\b",
+                r"\b(?:ENTRY|INSCRIPTION)\s+NO\.?\s*[:#]?\s*([A-Z0-9-]+)\b",
                 section,
                 re.IGNORECASE,
             )
@@ -2564,6 +2981,8 @@ def extract_encumbrances(raw_text: str) -> list[dict[str, object]]:
         return [
             {
                 "entry_no": "",
+                "date": _encumbrance_entry_date_info(section)[0],
+                "kind": _classify_encumbrance_kind(section),
                 "text": re.sub(r"\s+", " ", section).strip(),
                 "status": "ACTIVE",
                 "cancels": [],
@@ -2574,35 +2993,42 @@ def extract_encumbrances(raw_text: str) -> list[dict[str, object]]:
     entries: list[dict[str, object]] = []
     for index, match in enumerate(entry_matches):
         end = entry_matches[index + 1].start() if index + 1 < len(entry_matches) else len(section)
-        entry_text = re.sub(r"\s+", " ", section[match.end() : end]).strip(" :;.")
+        entry_text = re.sub(r"\s+", " ", section[match.end() : end]).strip(" :;.-/")
         entry_no = match.group(1)
-        cancellation = re.search(
-            r"\bCANCELLATION\s+OF\s+ENTRY\s+NO\.?\s*([A-Z0-9-]+)\b",
+        cancel_matches = re.findall(
+            r"\b(?:CANCELLATION\s+OF|CANCELLING|RELEASE\s+OF\s+(?:REAL\s+ESTATE\s+)?MORTGAGE[^.;\n]{0,80}?|"
+            r"DISCHARGE\s+OF\s+MORTGAGE[^.;\n]{0,80}?|LIFTING\s+OF[^.;\n]{0,80}?|WITHDRAWAL\s+OF[^.;\n]{0,80}?)"
+            r"\b(?:ENTRY|INSCRIPTION)\s+(?:NO\.?)?\s*[:#]?\s*([A-Z0-9-]+)\b",
             entry_text,
             re.IGNORECASE,
         )
         lower = entry_text.casefold()
-        status = "ACTIVE"
-        if re.search(r"\blis\s+pendens\b|\badverse\s+claim\b|\blevy\b", lower):
-            status = "LEGAL ALERT"
-        elif re.search(r"\brule\s*74\b|\bra\s*26\b|\brepublic\s+act\s+no\.?\s*26\b", lower):
-            entry_date = _encumbrance_entry_date(entry_text)
+        kind = _classify_encumbrance_kind(entry_text)
+        date_str, entry_date = _encumbrance_entry_date_info(entry_text)
+        status = "LEGAL ALERT" if kind == "LEGAL ALERT" else "ACTIVE"
+        if status == "ACTIVE" and kind == "SEC. 4 RULE 74 / RA 26":
             if entry_date and (date.today() - entry_date).days > 730:
                 status = "EXPIRED"
         technical_description = ""
         if re.search(
-            r"\b(?:right[\s-]+of[\s-]+way|road\s+widening|technical\s+description|segregat(?:ed|ion))\b",
+            r"\b(?:right[\s-]+of[\s-]+way|road\s+widening|technical\s+description|segregat(?:ed|ion)|subdivid(?:ed|ing)|portion\s+of)\b",
             lower,
-        ) and re.search(r"\b(?:thence|line\s*\|?\s*bearing|boundaries\s*:)\b", entry_text, re.IGNORECASE):
+        ) and re.search(
+            r"\b(?:thence|lines?\s*\|?\s*bearings?|boundaries\s*:|beginning\s+at)\b",
+            entry_text,
+            re.IGNORECASE,
+        ):
             technical_description = summarize_title_for_plotting(entry_text)
             if technical_description.lower().count("thence") < 3:
                 technical_description = ""
         entries.append(
             {
                 "entry_no": entry_no,
+                "date": date_str,
+                "kind": kind,
                 "text": entry_text,
                 "status": status,
-                "cancels": [cancellation.group(1)] if cancellation else [],
+                "cancels": list(dict.fromkeys(cancel_matches)),
                 "technical_description": technical_description,
             }
         )
@@ -2616,7 +3042,6 @@ def extract_encumbrances(raw_text: str) -> list[dict[str, object]]:
         if str(entry["entry_no"]).casefold() in cancelled_numbers:
             entry["status"] = "CANCELLED"
     return entries
-
 
 def _traverse_integrity_issues(parsed_legs: list[dict[str, object]]) -> list[str]:
     """Flag a traverse the scan did not deliver intact.
@@ -2676,198 +3101,1977 @@ def summarize_title_with_issues(raw_text: str) -> tuple[str, list[str]]:
     return text, list(dict.fromkeys(issues))
 
 
+def _has_hairpin_spike(legs: list[dict[str, object]]) -> bool:
+    if len(legs) < 3:
+        return False
+    dirs: list[tuple[float, float]] = []
+    for leg in legs:
+        rad = math.radians(_leg_azimuth(leg))
+        dirs.append((math.sin(rad), math.cos(rad)))
+    n = len(dirs)
+    for i in range(n):
+        ax, ay = dirs[i]
+        bx, by = dirs[(i + 1) % n]
+        if ax * bx + ay * by < -0.985:
+            return True
+    return False
+
+
+_WRITTEN_NUMBERS_PY: dict[str, int] = {
+    "ZERO": 0, "ONE": 1, "TWO": 2, "THREE": 3, "FOUR": 4, "FIVE": 5, "SIX": 6, "SEVEN": 7, "EIGHT": 8, "NINE": 9,
+    "TEN": 10, "ELEVEN": 11, "TWELVE": 12, "THIRTEEN": 13, "FOURTEEN": 14, "FIFTEEN": 15, "SIXTEEN": 16,
+    "SEVENTEEN": 17, "EIGHTEEN": 18, "NINETEEN": 19, "TWENTY": 20, "THIRTY": 30, "FORTY": 40, "FIFTY": 50,
+    "SIXTY": 60, "SEVENTY": 70, "EIGHTY": 80, "NINETY": 90, "HUNDRED": 100, "THOUSAND": 1000,
+}
+
+_STREAM_BEARING_DIST_RE = re.compile(
+    r"(?<![A-Z0-9])"
+    r"(?P<ns>NORTH|SOUTH|N|S)\.?\s*"
+    r"(?P<deg>[0-9]{1,2})\s*(?:deg(?:rees?)?\.?|d\.?|°|º|[-:])\s*"
+    r"(?:(?P<minutes>[0-9]{1,2})\s*(?:['`´‘’′]|min(?:utes?)?\.?)?\s*)?"
+    r"(?:(?P<seconds>[0-9]{1,2}(?:\.[0-9]+)?)\s*(?:[\"″”]|sec(?:onds?)?\.?)?\s*)?"
+    r"(?P<ew>EAST|WEST|E|W)\.?\s*[,;:\"'`]*\s*"
+    r"(?:(?:for\s+)?(?:a\s+)?distance\s+of\s+)?"
+    r"(?P<distance>(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*\.?\s*"
+    r"(?:meters?|metres?|mts?\.?|mtrs?\.?|m\.?)?(?![A-Za-z])"
+    r"(?P<tail>[^;\n]{0,65})",
+    re.IGNORECASE,
+)
+
+
+def _parse_written_number_py(phrase: str) -> float | None:
+    tokens = re.split(r"[\s_-]+", re.sub(r"[^A-Za-z\s_-]", " ", phrase).upper())
+    total = 0
+    current = 0
+    found = False
+    for tok in tokens:
+        if not tok or tok == "AND":
+            continue
+        if tok in _WRITTEN_NUMBERS_PY:
+            val = _WRITTEN_NUMBERS_PY[tok]
+            found = True
+        else:
+            if len(tok) < 5:
+                continue
+            matches: list[tuple[int, int, int, int]] = []
+            for w, v in _WRITTEN_NUMBERS_PY.items():
+                if abs(len(w) - len(tok)) > 1 or len(w) < 5:
+                    continue
+                d = _edit_distance(tok, w, 1)
+                if d <= 1:
+                    same_end = 0 if tok[-1] == w[-1] else 1
+                    matches.append((d, same_end, -len(w), v))
+            if not matches:
+                continue
+            matches.sort()
+            val = matches[0][3]
+            found = True
+        if val == 100:
+            current = (current or 1) * 100
+        elif val == 1000:
+            total += (current or 1) * 1000
+            current = 0
+        else:
+            current += val
+    return float(total + current) if found and (total + current) > 0 else None
+
+
+def _extract_stated_area_from_text(text: str) -> float | None:
+    m = re.search(
+        r"\b(?:AREA\s*[:=]?|containing\s+(?:an?\s+)?area\s+of)\s*[^\r\n]{0,90}?"
+        r"\(?\s*(?P<val>[0-9OoIl]{1,3}(?:,[0-9OoIl]{3})*(?:\.[0-9OoIl]+)?|[0-9OoIl]+(?:\.[0-9OoIl]+)?)\s*\)?\s*"
+        r"(?P<unit>SQ\.?\s*(?:MET(?:ER|RE)S?|MTS?\.?|M\.?)|SQUARE\s+MET(?:ER|RE)S?|SQM|HECTARES?|HAS\.?|HA\.?)(?=\s|[.,;]|$)",
+        text,
+        re.IGNORECASE,
+    )
+    if m:
+        raw_val = m.group("val").translate(str.maketrans("OoIl", "0011")).replace(",", "")
+        try:
+            val = float(raw_val)
+            if re.match(r"^(?:HECTARES?|HAS\.?|HA\.?)$", m.group("unit"), re.IGNORECASE):
+                val *= 10000.0
+            if val > 0:
+                return val
+        except ValueError:
+            pass
+    words_m = re.search(
+        r"\b(?:area\s+of|area\s*[:=])\s*([A-Za-z\s_-]{4,80}?)\s*(?:\(|SQ\.?\s*M|SQUARE\s+MET)",
+        text,
+        re.IGNORECASE,
+    )
+    if words_m:
+        w_val = _parse_written_number_py(words_m.group(1))
+        if w_val and w_val > 0:
+            return w_val
+    return None
+
+
+def _extract_legs_from_any_text(text: str) -> tuple[list[dict[str, object]], float | None]:
+    if not text or not text.strip():
+        return [], None
+    stated_area = _extract_stated_area_from_text(text)
+    tabular = _convert_tabular_etitle(text)
+    source = tabular if tabular is not None else text
+    cleaned = correct_title_ocr_text(_deduplicate_repeated_paragraphs(source))
+    primary = _primary_description_block(cleaned)
+    flat = re.sub(r"\s+", " ", primary).strip()
+    if stated_area is None:
+        stated_area = _extract_stated_area_from_text(flat)
+    matches = list(_THENCE_LEG_RE.finditer(flat))
+    legs: list[dict[str, object]] = []
+    if matches:
+        closing_idx = next(
+            (
+                idx
+                for idx, m in enumerate(matches)
+                if "beginning" in (m.group("target") or "").lower()
+                or re.search(r"\bpoint\s+1\b", m.group("target") or "", re.IGNORECASE)
+            ),
+            None,
+        )
+        if closing_idx is not None and closing_idx < len(matches) - 1:
+            matches = matches[: closing_idx + 1]
+        legs = [
+            {
+                "ns": "N" if m.group("ns").upper().startswith("N") else "S",
+                "deg": int(m.group("deg")),
+                "minutes": m.group("minutes") or "00",
+                "seconds": m.group("seconds") or "00",
+                "ew": "E" if m.group("ew").upper().startswith("E") else "W",
+                "distance": m.group("distance").replace(",", ""),
+                "target": m.group("target") or "",
+            }
+            for m in matches
+        ]
+
+    # Universal bearing+distance stream fallback if smudged/dropped 'thence' cues caused missed legs
+    if len(legs) < 3:
+        no_tie = re.sub(
+            r"\b(?:beginning|commencing|starting)\s+at\b[\s\S]{0,260}?\bfrom\s+[^;\n]{1,120}(?=[;\n]|\bthence\b|$)",
+            " ",
+            flat,
+            flags=re.IGNORECASE,
+        )
+        stream_legs: list[dict[str, object]] = []
+        for m in _STREAM_BEARING_DIST_RE.finditer(no_tie):
+            deg_v = int(m.group("deg"))
+            min_v = int(m.group("minutes") or 0)
+            sec_v = float(m.group("seconds") or 0)
+            if deg_v > 90 or min_v >= 60 or sec_v >= 60:
+                continue
+            tail = m.group("tail") or ""
+            t_m = re.search(
+                r"\bto\s+(?:the\s+)?(?:point|corner|cor\.?|pt\.?)\s*(?:marked\s*)?(?:of\s+)?(?:the\s+)?(?:beginning|[\"'\u201c\u201d]?\s*\d+)",
+                tail,
+                re.IGNORECASE,
+            )
+            target = t_m.group(0) if t_m else ""
+            stream_legs.append(
+                {
+                    "ns": "N" if m.group("ns").upper().startswith("N") else "S",
+                    "deg": deg_v,
+                    "minutes": str(min_v).zfill(2),
+                    "seconds": m.group("seconds") or "00",
+                    "ew": "E" if m.group("ew").upper().startswith("E") else "W",
+                    "distance": m.group("distance").replace(",", ""),
+                    "target": target,
+                }
+            )
+            if "beginning" in target.lower() or re.search(r"\bpoint\s+1\b", target, re.IGNORECASE):
+                break
+        if len(stream_legs) > len(legs):
+            legs = stream_legs
+
+    if not legs:
+        return [], stated_area
+    legs = _dedupe_legs(legs)
+    legs = _strip_leaked_tie_leg(legs)
+    legs = _repair_leg_directions(legs, stated_area)
+    legs = _repair_single_leg_universal(legs, stated_area)
+    legs = _repair_two_leg_ocr_digits(legs, stated_area)
+    return legs, stated_area
+
+def _evaluate_traverse_quality(
+    legs: list[dict[str, object]],
+    stated_area: float | None,
+) -> dict[str, object]:
+    if len(legs) < 3:
+        return {
+            "score": -1000.0 + len(legs) * 10.0,
+            "verified": False,
+            "closure_error": None,
+            "computed_area": None,
+            "stated_area": stated_area,
+            "area_diff_pct": None,
+            "leg_count": len(legs),
+            "self_intersects": False,
+            "has_hairpin": False,
+            "sequence_ok": False,
+        }
+    perim = sum(float(l["distance"]) for l in legs) or 1.0
+    err = _traverse_closure(legs)
+    area = _traverse_area(legs)
+    self_x = _traverse_self_intersects(legs)
+    hairpin = _has_hairpin_spike(legs)
+    seq_issues = _traverse_integrity_issues(legs)
+    seq_ok = len(seq_issues) == 0
+    area_diff_pct = (
+        abs(area - stated_area) / stated_area * 100.0
+        if (stated_area is not None and stated_area > 0)
+        else None
+    )
+    tol = max(0.5, perim * 0.02)
+    area_ok = area_diff_pct is None or area_diff_pct <= 8.0
+    verified = (err <= tol) and (not self_x) and (not hairpin) and area_ok
+
+    score = 0.0
+    if verified:
+        score += 1000.0
+    score += min(len(legs), 30) * 8.0
+    if seq_ok:
+        score += 80.0
+    else:
+        score -= len(seq_issues) * 35.0
+    if self_x:
+        score -= 400.0
+    if hairpin:
+        score -= 350.0
+    score -= min(err, 200.0) * 12.0
+    if area_diff_pct is not None:
+        score -= min(area_diff_pct, 100.0) * 6.0
+    return {
+        "score": round(score, 3),
+        "verified": verified,
+        "closure_error": round(err, 4),
+        "computed_area": round(area, 2),
+        "stated_area": stated_area,
+        "area_diff_pct": round(area_diff_pct, 2) if area_diff_pct is not None else None,
+        "leg_count": len(legs),
+        "self_intersects": self_x,
+        "has_hairpin": hairpin,
+        "sequence_ok": seq_ok,
+    }
+
+
+def _fuse_leg_lists(
+    legs_a: list[dict[str, object]],
+    legs_b: list[dict[str, object]],
+    stated_area: float | None,
+) -> list[dict[str, object]] | None:
+    if not legs_a or not legs_b:
+        return None
+
+    def by_target(legs: list[dict[str, object]]) -> dict[int, dict[str, object]]:
+        out: dict[int, dict[str, object]] = {}
+        for idx, leg in enumerate(legs):
+            t = str(leg.get("target") or "").lower()
+            if "beginning" in t:
+                key = 1
+            else:
+                m = re.search(r"\d+", t)
+                key = int(m.group()) if m else (idx + 2)
+            if key not in out:
+                out[key] = leg
+        return out
+
+    map_a = by_target(legs_a)
+    map_b = by_target(legs_b)
+    all_keys = sorted(k for k in (set(map_a) | set(map_b)) if k >= 2)
+    if 1 in map_a or 1 in map_b:
+        all_keys.append(1)
+    if len(all_keys) < 3:
+        return None
+
+    slots: list[list[dict[str, object]]] = []
+    diff_count = 0
+    for key in all_keys:
+        la, lb = map_a.get(key), map_b.get(key)
+        if la and lb:
+            same = all(
+                str(la.get(f)) == str(lb.get(f))
+                for f in ("ns", "deg", "minutes", "seconds", "ew", "distance")
+            )
+            if same:
+                slots.append([la])
+            else:
+                diff_count += 1
+                slots.append([la, lb])
+        elif la:
+            slots.append([la])
+        elif lb:
+            slots.append([lb])
+
+    if diff_count > 6:
+        return None
+
+    best: tuple[float, list[dict[str, object]]] | None = None
+    for choice in product(*slots):
+        cand = [dict(leg) for leg in choice]
+        cand = _repair_leg_directions(cand, stated_area)
+        q = _evaluate_traverse_quality(cand, stated_area)
+        sc = float(q["score"])
+        if best is None or sc > best[0]:
+            best = (sc, cand)
+    return best[1] if best else None
+
+
+def _format_legs_as_prose(legs: list[dict[str, object]]) -> str:
+    lines: list[str] = []
+    for idx, leg in enumerate(legs):
+        target = str(leg.get("target") or "")
+        pt_m = re.search(r"\d+", target)
+        if "beginning" in target.lower() or idx == len(legs) - 1:
+            dest = "the point of beginning"
+        elif pt_m:
+            dest = f"point {pt_m.group()}"
+        else:
+            dest = f"point {idx + 2}"
+        minutes = str(leg.get("minutes") or "00").zfill(2)
+        seconds = str(leg.get("seconds") or "00")
+        seconds = seconds.zfill(2) if "." not in seconds else seconds
+        lines.append(
+            f"thence {leg['ns']}. {int(leg['deg']):02d} deg. "
+            f"{minutes}' {seconds}\" {leg['ew']}., "
+            f"{leg['distance']} m. to {dest};"
+        )
+    return "\n".join(lines)
+
+
+def _replace_traverse_legs_in_summary(summary_text: str, fused_legs: list[dict[str, object]]) -> str:
+    leg_block = _format_legs_as_prose(fused_legs)
+    start_m = re.search(
+        r"\b(?:thence|thereafter|then|next|finally|lastly)\s*,?\s*(?:along\s+[^,;]{1,40},?\s*)?"
+        r"(?:DUE\s+(?:NORTH|SOUTH|EAST|WEST)|(?:NORTH|SOUTH|[NS])\.?\s*\d{1,2}\s*(?:deg|°|º|d|[-:\s]\d))",
+        summary_text,
+        re.IGNORECASE,
+    )
+    if start_m:
+        tail = summary_text[start_m.start() :]
+        end_candidates: list[int] = []
+        pob_m = re.search(
+            r"\bto\s+(?:the\s+)?(?:point|place|corner|cor\.?)\s+of\s+(?:the\s+)?(?:beginning|commencement|start)\b[.;,]*",
+            tail,
+            re.IGNORECASE,
+        )
+        if pob_m:
+            end_candidates.append(pob_m.end())
+        area_m = re.search(
+            r"\b(?:containing\s+(?:an?\s+)?area\b|AREA\s*[:=]|MEMORANDUM\s+OF\s+ENCUMBRANCES\b)",
+            tail,
+            re.IGNORECASE,
+        )
+        if area_m:
+            end_candidates.append(area_m.start())
+        span_end = start_m.start() + (min(end_candidates) if end_candidates else len(tail))
+        before = summary_text[: start_m.start()].rstrip(" ,;.")
+        after = summary_text[span_end:].lstrip(" ,;.")
+        parts: list[str] = []
+        if before:
+            parts.append(before + ";")
+        parts.append(leg_block)
+        if after:
+            parts.append(after)
+        return "\n".join(parts).strip()
+
+    hdr_m = re.search(
+        r"\b(?:LINES?|CORNERS?|COURSES?|FROM\s*\|?\s*TO)\s*\|?\s*BEARINGS?\s*\|?\s*DISTANCES?(?:\s*\([^)]*\))?",
+        summary_text,
+        re.IGNORECASE,
+    )
+    if hdr_m:
+        tail = summary_text[hdr_m.start() :]
+        area_m = re.search(
+            r"\b(?:AREA\s*[:=]|containing\s+(?:an?\s+)?area\b|MEMORANDUM\s+OF\s+ENCUMBRANCES\b)",
+            tail,
+            re.IGNORECASE,
+        )
+        span_end = hdr_m.start() + (area_m.start() if area_m else len(tail))
+        before = summary_text[: hdr_m.start()].rstrip()
+        after = summary_text[span_end:].lstrip()
+        return "\n".join(p for p in (before, leg_block, after) if p).strip()
+
+    return (summary_text.rstrip() + "\n" + leg_block).strip()
+
+_ETITLE_FOOTER_KEYS_RE = re.compile(
+    r"^(?:AREA|DESCRIPTION\s+OF\s+CORNERS|BEARINGS|DECLINATION|"
+    r"DATE\s+OF\s+(?:ORIGINAL\s+|SUBDIVISION\s+|SUBD/CONS\s+|CONSOLIDATION\s+|RELOCATION\s+)?SURVEY|"
+    r"DATE\s+APPROVED|GEODETIC\s+ENGINEER|NOTES?)\s*:",
+    re.IGNORECASE,
+)
+
+
+def _rejoin_wrapped_identifiers(text: str) -> str:
+    # Rejoin plan/lot codes split mid-number across narrow columns without gluing the next table row.
+    plan_wrap_re = re.compile(
+        r"(\b(?:PCS|PSD|BSD|CSD|CCS|CAD|PLS|PSU|FLS|SWO|GSS|MSI|MSA|FPA|AP|AS|RS|SP)-[A-Z0-9-]*)"
+        r"[ \t]*\r?\n[ \t]*"
+        r"(?!\d{1,3}(?:\s*[-–—]\s*\d{1,3})+\s*(?:\||NE|NW|SE|SW|N|S|E|W|NORTH|SOUTH|EAST|WEST|NORTHEAST|NORTHWEST|SOUTHEAST|SOUTHWEST|[NS]\.?\s*\d)\b)"
+        r"([0-9][A-Z0-9-]*)(?=\s*[,;.\r\n]|$)",
+        re.IGNORECASE,
+    )
+    return plan_wrap_re.sub(r"\1\2", text)
+
+
+def _format_etitle_leg_row(idx: int, total: int, leg: dict[str, object]) -> str:
+    start_pt = idx + 1
+    target_str = str(leg.get("target") or "")
+    if "beginning" in target_str.lower() or idx == total - 1:
+        end_pt = 1
+    else:
+        m = re.search(r"\d+", target_str)
+        end_pt = int(m.group()) if m else (idx + 2)
+    deg = int(leg["deg"])
+    mins = str(leg.get("minutes") or "00").zfill(2)
+    secs_raw = str(leg.get("seconds") or "00").strip()
+    try:
+        secs_num = float(secs_raw)
+    except ValueError:
+        secs_num = 0.0
+    sec_part = f' {secs_raw.zfill(2)}"' if secs_num > 0 else ""
+    dist_val = float(str(leg["distance"]).replace(",", ""))
+    return f"{start_pt}-{end_pt} {leg['ns']}. {deg:02d}° {mins}'{sec_part} {leg['ew']} {dist_val:.2f} M."
+
+
+def _format_canonical_title_text(
+    raw_text: str,
+    verified_legs: list[dict[str, object]] | None = None,
+) -> str:
+    # Produce a clean, page-ordered, human- and plotter-ready transcription matching standard PH eTitle / TCT layout.
+    cleaned = _strip_markdown_formatting(str(raw_text or ""))
+    cleaned = cleaned.translate(_FULLWIDTH_TRANSLATION)
+    cleaned = _rejoin_wrapped_identifiers(cleaned)
+    cleaned = _DOT_LEADER_RE.sub(" ", cleaned)
+    cleaned = re.sub(r"---\s*(?:Page|File)\s+\d+[^-]*---", "", cleaned, flags=re.IGNORECASE)
+    cleaned = cleaned.strip()
+    if not cleaned:
+        return ""
+
+    memo_split = re.split(
+        r"\b(MEMORANDUM\s+OF\s+ENCUMBRANCES)\b",
+        cleaned,
+        maxsplit=1,
+        flags=re.IGNORECASE,
+    )
+    mother = memo_split[0].strip()
+    memo_tail = (memo_split[1] + memo_split[2]).strip() if len(memo_split) >= 3 else ""
+
+    bnd_m = re.search(r"\bBOUNDARIES\s*:", mother, re.IGNORECASE)
+    tie_m = re.search(r"\bTIE\s+POINT\s*:", mother, re.IGNORECASE)
+    tbl_m = _TABULAR_HEADER_RE.search(mother)
+    is_tabular_etitle = bool(bnd_m or (tie_m and tbl_m) or (tbl_m and verified_legs))
+
+    if is_tabular_etitle:
+        first_table_pos = min(m.start() for m in (bnd_m, tie_m, tbl_m) if m is not None)
+        prefix_block = mother[:first_table_pos].strip()
+        prefix_lines = [
+            re.sub(r"[ \t]+", " ", ln).strip()
+            for ln in prefix_block.splitlines()
+            if ln.strip()
+        ]
+        out_parts: list[str] = []
+        if prefix_lines:
+            out_parts.append("\n".join(prefix_lines))
+
+        if bnd_m:
+            bnd_end_candidates = [
+                m.start()
+                for m in (tie_m, tbl_m)
+                if m is not None and m.start() > bnd_m.end()
+            ]
+            area_after_bnd = re.search(r"\bAREA\s*[:=]", mother[bnd_m.end() :], re.IGNORECASE)
+            if area_after_bnd:
+                bnd_end_candidates.append(bnd_m.end() + area_after_bnd.start())
+            bnd_end = min(bnd_end_candidates) if bnd_end_candidates else len(mother)
+            bnd_body = mother[bnd_m.end() : bnd_end]
+            bnd_body = re.sub(
+                r"[ \t]+(?=(?:LINES?\s+)?\d{1,3}(?:\s*[-–—]\s*\d{1,3})+\s*\|?\s*(?:NORTH|SOUTH|EAST|WEST|NORTHEAST|NORTHWEST|SOUTHEAST|SOUTHWEST|NE|NW|SE|SW)\b)",
+                "\n",
+                bnd_body,
+                flags=re.IGNORECASE,
+            )
+            raw_rows: list[str] = []
+            for raw_ln in bnd_body.splitlines():
+                ln = _clean_table_line(raw_ln)
+                if not ln or re.match(
+                    r"^(?:LINE|DIRECTION|ADJOINING\s+LOT\(S\)|LINES?\s+DIRECTION)",
+                    ln,
+                    re.IGNORECASE,
+                ):
+                    continue
+                if _ETITLE_BOUNDARY_ID_RE.match(ln):
+                    raw_rows.append(ln)
+                elif raw_rows:
+                    raw_rows[-1] += " " + ln
+            bnd_rows: list[str] = []
+            for row in raw_rows:
+                rm = _ETITLE_BOUNDARY_ID_RE.match(row)
+                if not rm:
+                    continue
+                pts = re.sub(r"\s*(?:[-–—]|to)\s*", "-", rm.group("points").strip(), flags=re.IGNORECASE)
+                body = rm.group("body").strip()
+                cols = [c.strip() for c in body.split("|") if c.strip()]
+                if len(cols) >= 2:
+                    dirs, adj = re.sub(r"\s+", " ", cols[0].upper()).strip(), " ".join(cols[1:])
+                else:
+                    dm = _ETITLE_DIR_PREFIX_RE.match(body)
+                    if dm:
+                        dirs = re.sub(r"\s+", " ", dm.group("dirs").upper().replace(".", "")).strip()
+                        adj = dm.group("adj")
+                    else:
+                        dirs, adj = "ADJ", body
+                adj = _clean_boundary_value_py(adj)
+                if re.fullmatch(r"[0-9-]+", adj):
+                    continue
+                if adj:
+                    bnd_rows.append(f"{pts} {dirs} {adj}")
+            if bnd_rows:
+                out_parts.append("BOUNDARIES:\nLINE DIRECTION ADJOINING LOT(S)\n" + "\n".join(bnd_rows))
+            else:
+                fallback_bnd = [
+                    re.sub(r"[ \t]+", " ", ln).strip()
+                    for ln in bnd_body.splitlines()
+                    if ln.strip()
+                ]
+                if fallback_bnd:
+                    out_parts.append("BOUNDARIES:\n" + "\n".join(fallback_bnd))
+
+        table_anchors = [m.start() for m in (tie_m, tbl_m) if m is not None]
+        if table_anchors:
+            table_start = min(table_anchors)
+            footer_m = re.search(r"^\s*AREA\s*[:=]", mother[table_start:], re.IGNORECASE | re.MULTILINE)
+            if not footer_m:
+                footer_m = re.search(r"\bAREA\s*[:=]", mother[table_start:], re.IGNORECASE)
+            table_end = table_start + footer_m.start() if footer_m else len(mother)
+            table_chunk = mother[table_start:table_end]
+
+            tie_lines: list[str] = []
+            if tie_m:
+                tie_val_m = re.search(r"\bTIE\s+POINT\s*:\s*([^\r\n]+)", table_chunk, re.IGNORECASE)
+                if tie_val_m:
+                    tie_name = re.sub(
+                        r"\b(?:LINES?|CORNERS?)\s+BEARINGS?\s+DISTANCES?.*$",
+                        "",
+                        tie_val_m.group(1),
+                        flags=re.IGNORECASE,
+                    ).strip(" ,;.")
+                    tie_lines.append(f"TIE POINT: {tie_name}")
+            tie_lines.append("LINE BEARING DISTANCE")
+            to_c1_m = re.search(
+                r"(?:\bTO\s+(?:CORNER|COR\.?|PT\.?)\s*1\b[^\r\n]*)",
+                _split_inline_table_rows(table_chunk),
+                re.IGNORECASE,
+            )
+            if to_c1_m:
+                c1_clean = re.split(r"\s+\b1\s*[-–—]\s*2\b", re.sub(r"[ \t|]+", " ", to_c1_m.group(0)))[0].strip()
+                tie_lines.append(c1_clean)
+            if verified_legs and len(verified_legs) >= 3:
+                for idx, leg in enumerate(verified_legs):
+                    tie_lines.append(_format_etitle_leg_row(idx, len(verified_legs), leg))
+            else:
+                for row in _tabular_rows(table_chunk):
+                    tie_lines.append(re.sub(r"[ \t|]+", " ", row).strip())
+            out_parts.append("\n".join(tie_lines))
+
+            if footer_m:
+                footer_raw = mother[table_end:].strip()
+                footer_lines: list[str] = []
+                for raw_ln in footer_raw.splitlines():
+                    s = re.sub(r"[ \t]+", " ", raw_ln).strip()
+                    if not s:
+                        continue
+                    if _ETITLE_FOOTER_KEYS_RE.match(s) or not footer_lines:
+                        footer_lines.append(s)
+                    else:
+                        footer_lines[-1] = footer_lines[-1].rstrip() + " " + s
+                if footer_lines:
+                    out_parts.append("\n".join(footer_lines))
+    else:
+        # Prose Judicial Form TCT/OCT/Patent OR Page 1 metadata-only page
+        out_parts = []
+        if mother:
+            prose_body = mother
+            if verified_legs and len(verified_legs) >= 3:
+                prose_body = _replace_traverse_legs_in_summary(prose_body, verified_legs)
+            prose_lines = [
+                re.sub(r"[ \t]+", " ", ln).strip()
+                for ln in prose_body.splitlines()
+                if ln.strip()
+            ]
+            if prose_lines:
+                out_parts.append("\n".join(prose_lines))
+
+    if memo_tail:
+        memo_lines = [
+            re.sub(r"[ \t]+", " ", ln).strip()
+            for ln in memo_tail.splitlines()
+            if ln.strip()
+        ]
+        if memo_lines:
+            out_parts.append("\n".join(memo_lines))
+
+    return "\n\n".join(p for p in out_parts if p.strip())
+
+
+_BND_DIR_PAT = (
+    r"(?:NORTHEASTERLY|NORTHWESTERLY|SOUTHEASTERLY|SOUTHWESTERLY|"
+    r"NORTHEAST|NORTHWEST|SOUTHEAST|SOUTHWEST|"
+    r"NORTH\s*[- ]?\s*EAST|NORTH\s*[- ]?\s*WEST|SOUTH\s*[- ]?\s*EAST|SOUTH\s*[- ]?\s*WEST|"
+    r"NORTHERLY|SOUTHERLY|EASTERLY|WESTERLY|NORTHWARD|SOUTHWARD|EASTWARD|WESTWARD|"
+    r"NORTH|SOUTH|EAST|WEST|N\.?\s*E\.?|N\.?\s*W\.?|S\.?\s*E\.?|S\.?\s*W\.?|N|S|E|W|ADJ)"
+)
+_BND_DIR_SEP = r"(?:\s*,\s*(?:&|and|/)\s*|\s*(?:,|&|/|and)\s*)"
+_BND_PROSE_START_RE = re.compile(
+    rf"(?:(?:(?:bounded|bound)\s+(?:on|to)|on)\s+(?:the\s+)?(?P<compass>{_BND_DIR_PAT})\b(?:\s*(?:side|boundary))?\.?"
+    rf"(?:{_BND_DIR_SEP}(?:the\s+)?{_BND_DIR_PAT}\b(?:\s*(?:side|boundary))?\.?)*"
+    rf"(?:\s*,?\s*along\s+(?:the\s+)?(?:lines?|points?)\s*(?:from\s+)?(?:point\s*)?(?P<lines1>[0-9,\s\-–—toand]+?))?"
+    rf"|(?:[,;]\s*(?:and\s+)?|\band\s+)along\s+(?:the\s+)?(?:lines?|points?)\s*(?:from\s+)?(?:point\s*)?(?P<lines2>[0-9,\s\-–—toand]+?))"
+    rf"\s*,?\s*(?:(?:which\s+)?is\s+bounded\s+by|\bbounded\s+by\b|\bbordered\s+by\b|\badjoined\s+by\b|\badjacent\s+to\b|\badjoining\b|\babutting\b|\bby\b)",
+    re.IGNORECASE,
+)
+
+
+def _clean_boundary_value_py(val: str) -> str:
+    s = re.sub(r"\bADJOINING\s+LOT(?:\(S\)|S)?\b", " ", str(val or ""), flags=re.IGNORECASE)
+    s = re.sub(r"^\s*(?:LINE|DIRECTION)\b\s*[:|]?\s*", "", s, flags=re.IGNORECASE)
+    s = re.sub(r"\s+", " ", s).strip(" ,;.|")
+    s = re.sub(r",\s*,+", ", ", s)
+    return s
+
+
+def _parse_boundary_line_chains(line_spec: str, n_legs: int) -> list[int]:
+    if not line_spec or n_legs <= 0:
+        return []
+    indices: list[int] = []
+    for chain in re.split(r"\s*(?:,|&|/|\band\b)\s*", line_spec, flags=re.IGNORECASE):
+        nums = [int(x) for x in re.findall(r"\d+", chain) if 1 <= int(x) <= n_legs]
+        if len(nums) < 2:
+            continue
+        for k in range(len(nums) - 1):
+            a, b = nums[k], nums[k + 1]
+            if a == b:
+                continue
+            # Forward adjacent (e.g. 1-2 -> 0, 5-1 -> 4)
+            if b == (a % n_legs) + 1:
+                idx = a - 1
+                if idx not in indices:
+                    indices.append(idx)
+                continue
+            # Backward adjacent (e.g. 1-5 on 5-sided lot -> 4, 2-1 -> 0) — never wrap N-1 sides
+            if a == (b % n_legs) + 1:
+                idx = b - 1
+                if idx not in indices:
+                    indices.append(idx)
+                continue
+            # Non-adjacent pair (e.g. 1-3): take only the shorter walk around the polygon
+            fwd_steps = (b - a) % n_legs
+            bwd_steps = (a - b) % n_legs
+            if fwd_steps <= bwd_steps:
+                cur = a - 1
+                for _ in range(fwd_steps):
+                    if cur not in indices:
+                        indices.append(cur)
+                    cur = (cur + 1) % n_legs
+            else:
+                cur = (a - 2) % n_legs
+                for _ in range(bwd_steps):
+                    if cur not in indices:
+                        indices.append(cur)
+                    cur = (cur - 1) % n_legs
+    return indices
+
+def _leg_outward_compass_hints(legs: list[dict[str, object]]) -> list[str]:
+    if len(legs) < 3:
+        return []
+    pts: list[tuple[float, float]] = [(0.0, 0.0)]
+    x = y = 0.0
+    for leg in legs:
+        r = math.radians(_leg_azimuth(leg))
+        d = float(leg["distance"])
+        x += d * math.sin(r)
+        y += d * math.cos(r)
+        pts.append((x, y))
+    poly = pts[:-1]
+    n = len(poly)
+    signed_area = sum(poly[i][0] * poly[(i + 1) % n][1] - poly[(i + 1) % n][0] * poly[i][1] for i in range(n)) / 2.0
+    orient = 1.0 if signed_area >= 0 else -1.0
+    sectors = ("N", "NE", "E", "SE", "S", "SW", "W", "NW")
+    hints: list[str] = []
+    for i in range(n):
+        p1, p2 = pts[i], pts[i + 1]
+        dx, dy = p2[0] - p1[0], p2[1] - p1[1]
+        length = math.hypot(dx, dy) or 1.0
+        nx, ny = orient * (dy / length), orient * (-dx / length)
+        az = (math.degrees(math.atan2(nx, ny)) + 360.0) % 360.0
+        primary = sectors[int(((az + 22.5) % 360.0) // 45.0)]
+        quad = ("NE" if az < 90 else "SE" if az < 180 else "SW" if az < 270 else "NW")
+        hints.append(primary if primary == quad else f"{quad}/{primary}")
+    return hints
+
+
+def _boundary_map_has_corruption(bnd_map: dict[int, str], n_legs: int) -> bool:
+    if len(bnd_map) < n_legs:
+        return True
+    header_leak_re = re.compile(r"\b(?:ADJOINING\s+LOT|DIRECTION\b|^LINE\b)", re.IGNORECASE)
+    for idx in range(n_legs):
+        raw_val = bnd_map.get(idx, "")
+        s = raw_val.strip(" ,;.")
+        if not s or len(s) < 3:
+            return True
+        if header_leak_re.search(s):
+            return True
+        if re.fullmatch(r"[0-9-]+", s):
+            return True
+        if re.match(r"^\(?RIGHT\s+OF\s+WAY\b", s, re.IGNORECASE) and "LOT" not in s.upper():
+            return True
+    return False
+
+
+def _extract_boundary_map_py(text: str, n_legs: int) -> tuple[dict[int, str], bool]:
+    if not text or n_legs < 3:
+        return {}, False
+    mother = re.split(r"\bMEMORANDUM\s+OF\s+ENCUMBRANCES\b", text, maxsplit=1, flags=re.IGNORECASE)[0]
+    mother = _rejoin_wrapped_identifiers(mother)
+    has_bnd_section = bool(
+        re.search(r"\bBOUNDARIES\s*:|\b(?:bounded|bound)\s+(?:on|to)\s+(?:the\s+)?", mother, re.IGNORECASE)
+    )
+    mapped: dict[int, str] = {}
+
+    bnd_m = re.search(
+        r"\bBOUNDARIES\s*:\s*([\s\S]*?)(?=\bTIE\s+POINT\s*:|\b(?:LINES?|CORNERS?|FROM\s*\|?\s*TO)\s*\|?\s*BEARINGS?\b|\b(?:BEGINNING|COMMENCING|STARTING)\s+AT\b|\bAREA\s*[:=]|$)",
+        mother,
+        re.IGNORECASE,
+    )
+    if bnd_m:
+        body = _rejoin_wrapped_identifiers(bnd_m.group(1))
+        body = re.sub(
+            rf"[ \t]+(?=(?:LINES?\s+)?\d{{1,3}}(?:\s*[-–—]\s*\d{{1,3}})+\s*\|?\s*{_BND_DIR_PAT}\b)",
+            "\n",
+            body,
+            flags=re.IGNORECASE,
+        )
+        rows: list[str] = []
+        for raw_ln in body.splitlines():
+            ln = _clean_table_line(raw_ln)
+            if not ln or re.match(
+                r"^(?:LINE|DIRECTION|ADJOINING\s+LOT(?:\(S\)|S)?|LINES?\s+DIRECTION(?:\s+ADJOINING\s+LOT(?:\(S\)|S)?)?|[-:\s|]+)$",
+                ln,
+                re.IGNORECASE,
+            ):
+                continue
+            if _ETITLE_BOUNDARY_ID_RE.match(ln):
+                rows.append(ln)
+            elif rows:
+                rows[-1] += " " + ln
+        dir_pref = re.compile(
+            rf"^(?:{_BND_DIR_PAT}\.?(?:{_BND_DIR_SEP}{_BND_DIR_PAT}\.?)*)\s+(.+)$",
+            re.IGNORECASE,
+        )
+        for row in rows:
+            rm = _ETITLE_BOUNDARY_ID_RE.match(row)
+            if not rm:
+                continue
+            pts_spec = re.sub(r"\s*(?:[-–—]|to)\s*", "-", rm.group("points").strip(), flags=re.IGNORECASE)
+            rbody = rm.group("body").strip()
+            cols = [c.strip() for c in rbody.split("|") if c.strip()]
+            if len(cols) >= 2:
+                adj = " ".join(cols[1:])
+            else:
+                dm = dir_pref.match(rbody)
+                adj = dm.group(1) if dm else rbody
+            adj = re.sub(r"\s+", " ", adj).strip(" ,;.")
+            if adj:
+                for idx in _parse_boundary_line_chains(pts_spec, n_legs):
+                    mapped[idx] = adj
+
+    flat = re.sub(r"\s+", " ", mother).strip()
+    p_start = re.search(r"\b(?:bounded|bound)\s+(?:on|to)\b", flat, re.IGNORECASE)
+    if p_start:
+        scope = re.split(
+            r"\b(?:beginning|commencing|starting)\s+at\b|\bis\s+registered\b|\bIT\s+IS\s+FURTHER\s+CERTIFIED\b|\bTIE\s+POINT\s*:|\bcontaining\s+an\s+area\b",
+            flat[p_start.start() :],
+            maxsplit=1,
+            flags=re.IGNORECASE,
+        )[0]
+        matches = list(_BND_PROSE_START_RE.finditer(scope))
+        for i, m in enumerate(matches):
+            end = matches[i + 1].start() if i + 1 < len(matches) else len(scope)
+            adj = scope[m.end() : end]
+            adj = re.sub(r"[\s,;.]*(?:\band\b)?[\s,;.]*$", "", adj, flags=re.IGNORECASE).strip()
+            if not adj:
+                continue
+            line_spec = (m.group("lines1") or m.group("lines2") or "").strip()
+            if line_spec:
+                for idx in _parse_boundary_line_chains(line_spec, n_legs):
+                    mapped.setdefault(idx, adj)
+        # Compass-only prose boundaries are matched geometrically by edge normal in the plotter.
+
+    return mapped, has_bnd_section
+
+
+def _detect_boundaries_roi(
+    image: np.ndarray,
+    ocr_lines: list[dict[str, object]],
+) -> np.ndarray | None:
+    h, w = image.shape[:2]
+    if h < 120 or w < 120:
+        return None
+    cue_re = re.compile(
+        r"\b(?:BOUNDARIES|BOUNDED\s+ON|ADJOINING\s+LOT|DIRECTION|ALONG\s+LINES?|PARCEL\s+OF\s+LAND)\b",
+        re.IGNORECASE,
+    )
+    ys: list[tuple[float, float]] = []
+    for line in ocr_lines:
+        txt = str(line.get("text") or "")
+        box = line.get("box")
+        if cue_re.search(txt) and isinstance(box, list) and len(box) == 4:
+            ys.append((float(box[1]), float(box[3])))
+    if ys:
+        y1 = max(0.0, min(p[0] for p in ys) - 0.04)
+        y2 = min(1.0, max(p[1] for p in ys) + 0.28)
+        if y2 - y1 < 0.20:
+            y2 = min(1.0, y1 + 0.36)
+    else:
+        y1, y2 = 0.04, 0.58
+    py1 = max(0, int(round(y1 * h)))
+    py2 = min(h, int(round(y2 * h)))
+    if py2 - py1 < 60:
+        return None
+    return image[py1:py2, :]
+
+
+def _ai_reverify_boundaries_with_image(
+    image: np.ndarray,
+    ocr_lines: list[dict[str, object]],
+    legs: list[dict[str, object]],
+    existing_map: dict[int, str],
+    model: str,
+) -> dict[int, tuple[str, str]]:
+    n_legs = len(legs)
+    target_model = _resolve_text_llm_model(model)
+    if not target_model or n_legs < 3:
+        return {}
+    roi = _detect_boundaries_roi(image, ocr_lines)
+    if roi is None:
+        roi = image
+    enhanced = _enhance_blurry_document(roi, strong=True)
+    h, w = enhanced.shape[:2]
+    scale = min(1.0, 1600.0 / max(w, h))
+    if scale < 1.0:
+        enhanced = cv2.resize(
+            enhanced,
+            (max(1, round(w * scale)), max(1, round(h * scale))),
+            interpolation=cv2.INTER_AREA,
+        )
+    ok, enc = cv2.imencode(".jpg", enhanced, [cv2.IMWRITE_JPEG_QUALITY, 94])
+    if not ok:
+        return {}
+    b64 = base64.b64encode(enc.tobytes()).decode("ascii")
+
+    outward_hints = _leg_outward_compass_hints(legs)
+    line_guide = "\n".join(
+        f"  Line {i + 1}-{(i + 1) % n_legs + 1} (faces {outward_hints[i] if i < len(outward_hints) else '?'})"
+        for i in range(n_legs)
+    )
+    prompt = (
+        "Read the BOUNDARIES / ADJOINING LOT(S) section of this Philippine land title image with extreme care.\n"
+        "IMPORTANT: On LRA eTitles, the right-hand 'ADJOINING LOT(S)' column is often printed slightly LOWER than the "
+        "'LINE' and 'DIRECTION' columns, and long lot/plan numbers wrap onto 2 lines (like 'PSD-0' + '4-280248' -> 'PSD-04-280248'). "
+        "Match each boundary LINE in top-to-bottom order to its TRUE adjoining lot/road/creek/property — do NOT shift rows by 1 line "
+        "and do NOT include the column header 'ADJOINING LOT(S)'. "
+        "ONLY output lines that are explicitly listed in the image — NEVER repeat or copy one lot name onto sides not stated in the document.\n"
+        f"There are exactly {n_legs} boundary lines:\n{line_guide}\n"
+        "Output ONLY one clean plain-text line per boundary using pipe separators (no Markdown, no commentary):\n"
+        "1-2 | NE | LOT ...\n"
+        "2-3 | SE | ROAD\n"
+        "..."
+    )
+    options: dict[str, object] = {
+        "temperature": 0.0,
+        "repeat_penalty": 1.05,
+        "repeat_last_n": 64,
+        "num_ctx": 4096,
+        "num_predict": 900,
+    }
+    if os.environ.get("OLLAMA_VISION_CPU", "").strip() == "1":
+        options["num_gpu"] = 0
+
+    try:
+        res = _call_ollama_vision(b64, prompt, options, model=target_model)
+    except Exception as exc:
+        print(f"[WARN] AI boundary re-read skipped ({target_model}): {exc}", flush=True)
+        return {}
+    content, thinking = _extract_ollama_message_text(res)
+    if not content and thinking and not _looks_like_thinking_monologue(thinking):
+        content = thinking
+    raw_out = _strip_markdown_formatting(content.strip()).strip()
+    if not raw_out:
+        return {}
+
+    raw_out = _rejoin_wrapped_identifiers(raw_out)
+    parsed: dict[int, tuple[str, str]] = {}
+    dir_pref = re.compile(
+        rf"^(?P<dirs>{_BND_DIR_PAT}\.?(?:{_BND_DIR_SEP}{_BND_DIR_PAT}\.?)*)\s+(?P<adj>.+)$",
+        re.IGNORECASE,
+    )
+    for ln in raw_out.splitlines():
+        clean_ln = _clean_table_line(ln)
+        rm = _ETITLE_BOUNDARY_ID_RE.match(clean_ln)
+        if not rm:
+            continue
+        pts_spec = re.sub(r"\s*(?:[-–—]|to)\s*", "-", rm.group("points").strip(), flags=re.IGNORECASE)
+        body = rm.group("body").strip()
+        cols = [c.strip() for c in body.split("|") if c.strip()]
+        if len(cols) >= 2:
+            dirs = re.sub(r"\s+", " ", cols[0].upper().replace(".", "")).strip()
+            adj = " ".join(cols[1:])
+        else:
+            dm = dir_pref.match(body)
+            if dm:
+                dirs = re.sub(r"\s+", " ", dm.group("dirs").upper().replace(".", "")).strip()
+                adj = dm.group("adj")
+            else:
+                dirs, adj = "", body
+        adj = _clean_boundary_value_py(adj)
+        if adj and not re.fullmatch(r"[0-9-]+", adj):
+            for idx in _parse_boundary_line_chains(pts_spec, n_legs):
+                fallback_dir = outward_hints[idx].split("/")[0] if idx < len(outward_hints) else "ADJ"
+                parsed[idx] = (dirs or fallback_dir, adj)
+    return parsed
+
+
+def _inject_reverified_boundaries(
+    doc_text: str,
+    n_legs: int,
+    reverified: dict[int, tuple[str, str]],
+) -> str:
+    if not reverified or n_legs < 3:
+        return doc_text
+    existing_map, _ = _extract_boundary_map_py(doc_text, n_legs)
+    merged_rows: list[str] = []
+    for i in range(n_legs):
+        pt_pair = f"{i + 1}-{(i + 1) % n_legs + 1}"
+        if i in reverified:
+            d, adj = reverified[i]
+            merged_rows.append(f"{pt_pair} {d} {adj}")
+        elif i in existing_map:
+            clean_ex = _clean_boundary_value_py(existing_map[i])
+            if clean_ex:
+                merged_rows.append(f"{pt_pair} ADJ {clean_ex}")
+    if not merged_rows:
+        return doc_text
+    block = "BOUNDARIES:\nLINE DIRECTION ADJOINING LOT(S)\n" + "\n".join(merged_rows)
+
+    bnd_re = re.compile(
+        r"\bBOUNDARIES\s*:[\s\S]*?(?=\bTIE\s+POINT\s*:|\b(?:LINES?|CORNERS?|FROM\s*\|?\s*TO)\s*\|?\s*BEARINGS?\b|\b(?:BEGINNING|COMMENCING|STARTING)\s+AT\b|\bAREA\s*[:=]|$)",
+        re.IGNORECASE,
+    )
+    if bnd_re.search(doc_text):
+        return bnd_re.sub(lambda _: block + "\n\n", doc_text, count=1).strip()
+
+    anchor = re.search(
+        r"\b(?:TIE\s+POINT\s*:|(?:BEGINNING|COMMENCING|STARTING)\s+AT\b|thence\b)",
+        doc_text,
+        re.IGNORECASE,
+    )
+    if anchor:
+        return (doc_text[: anchor.start()].rstrip() + "\n\n" + block + "\n\n" + doc_text[anchor.start() :].lstrip()).strip()
+    return (doc_text.rstrip() + "\n\n" + block).strip()
+
+
+def _reconcile_vision_and_ocr(
+    vision_raw: str,
+    ocr_raw: str,
+) -> tuple[str, str, list[str], dict[str, object]]:
+    # Score Vision, RapidOCR, and their leg-by-leg fusion mathematically so the tightest closed parcel wins.
+    v_sum, v_issues = summarize_title_with_issues(vision_raw) if vision_raw.strip() else ("", [])
+    o_sum, o_issues = summarize_title_with_issues(ocr_raw) if ocr_raw.strip() else ("", [])
+
+    v_legs, v_area = _extract_legs_from_any_text(vision_raw)
+    o_legs, o_area = _extract_legs_from_any_text(ocr_raw)
+    stated_area = v_area or o_area
+
+    v_q = _evaluate_traverse_quality(v_legs, stated_area)
+    o_q = _evaluate_traverse_quality(o_legs, stated_area)
+
+    chosen_engine = "vision"
+    chosen_text = v_sum or vision_raw.strip()
+    chosen_raw = vision_raw.strip()
+    chosen_issues = list(v_issues)
+    chosen_q = v_q
+
+    if o_legs or v_legs:
+        if float(o_q["score"]) > float(v_q["score"]) + 2.0:
+            chosen_engine = "rapidocr"
+            chosen_text = o_sum or ocr_raw.strip()
+            chosen_raw = ocr_raw.strip()
+            chosen_issues = list(o_issues)
+            chosen_q = o_q
+
+        if not chosen_q["verified"] and v_legs and o_legs:
+            fused_legs = _fuse_leg_lists(v_legs, o_legs, stated_area)
+            if fused_legs:
+                f_q = _evaluate_traverse_quality(fused_legs, stated_area)
+                if float(f_q["score"]) > float(chosen_q["score"]) + 1.0:
+                    base_summary = v_sum if (v_sum and len(v_sum) >= len(o_sum)) else (o_sum or v_sum)
+                    chosen_engine = "fused"
+                    base_full = vision_raw.strip() if len(vision_raw.strip()) >= len(ocr_raw.strip()) else ocr_raw.strip()
+                    chosen_text = _replace_traverse_legs_in_summary(base_full or base_summary, fused_legs)
+                    chosen_raw = chosen_text
+                    chosen_issues = _traverse_integrity_issues(fused_legs)
+                    chosen_q = f_q
+    else:
+        v_enc = extract_encumbrances(vision_raw)
+        o_enc = extract_encumbrances(ocr_raw)
+        if len(o_enc) > len(v_enc) or (not vision_raw.strip() and ocr_raw.strip()):
+            chosen_engine = "rapidocr"
+            chosen_text = o_sum or ocr_raw.strip()
+            chosen_raw = ocr_raw.strip()
+            chosen_issues = list(o_issues)
+
+    other_raw = ocr_raw if chosen_raw == vision_raw.strip() else vision_raw
+    if other_raw.strip():
+        # Graft adjoining boundaries from the other engine if it captured more sides cleanly
+        n_ref_legs = max(len(v_legs), len(o_legs))
+        if n_ref_legs >= 3:
+            c_bnd, _ = _extract_boundary_map_py(chosen_raw, n_ref_legs)
+            o_bnd, _ = _extract_boundary_map_py(other_raw, n_ref_legs)
+            if len(o_bnd) > len(c_bnd):
+                graft = {k: ('ADJ', v) for k, v in o_bnd.items()}
+                chosen_raw = _inject_reverified_boundaries(chosen_raw, n_ref_legs, graft)
+        if not _extract_registered_owner(chosen_raw):
+            alt_owner = _extract_registered_owner(other_raw)
+            if alt_owner:
+                chosen_text = f"Owner: {alt_owner}\n{chosen_text}".strip()
+                chosen_raw = f"Owner: {alt_owner}\n{chosen_raw}".strip()
+
+    winning_legs = (
+        fused_legs if (chosen_engine == 'fused' and 'fused_legs' in locals() and fused_legs)
+        else (o_legs if chosen_engine == 'rapidocr' else v_legs)
+    )
+    canonical_source = chosen_raw or chosen_text
+    formatted_out = _format_canonical_title_text(canonical_source, winning_legs if len(winning_legs) >= 3 else None)
+    if formatted_out:
+        chosen_text = formatted_out
+        chosen_raw = formatted_out
+    verification = {
+        **chosen_q,
+        "engine": chosen_engine,
+        "issues": chosen_issues,
+    }
+    return chosen_text, chosen_raw, chosen_issues, verification
+
+
+def _flatten_illumination(image: np.ndarray) -> np.ndarray:
+    # Fast shadow/glare flattening (~15ms via 4x downscaled background estimation).
+    try:
+        cleaned = _suppress_red_stamps(image)
+        lab = cv2.cvtColor(cleaned, cv2.COLOR_BGR2LAB)
+        l_ch, a_ch, b_ch = cv2.split(lab)
+        h, w = l_ch.shape[:2]
+        small_w = max(16, w // 4)
+        small_h = max(16, h // 4)
+        small_l = cv2.resize(l_ch, (small_w, small_h), interpolation=cv2.INTER_AREA)
+        k = max(7, min(19, round(max(small_h, small_w) * 0.035)))
+        if k % 2 == 0:
+            k += 1
+        bg_small = cv2.morphologyEx(
+            small_l,
+            cv2.MORPH_CLOSE,
+            cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)),
+        )
+        bg = cv2.resize(bg_small, (w, h), interpolation=cv2.INTER_LINEAR)
+        flat_l = cv2.divide(l_ch, np.maximum(bg, 1), scale=255)
+        flat_l = cv2.createCLAHE(clipLimit=1.7, tileGridSize=(8, 8)).apply(flat_l)
+        return cv2.cvtColor(cv2.merge((flat_l, a_ch, b_ch)), cv2.COLOR_LAB2BGR)
+    except Exception:
+        return image
+
+def _detect_traverse_roi(
+    image: np.ndarray,
+    ocr_lines: list[dict[str, object]],
+) -> np.ndarray | None:
+    h, w = image.shape[:2]
+    if h < 120 or w < 120:
+        return None
+    cue_re = re.compile(
+        r"(?:\b(?:TIE\s+POINT|TO\s+CORNER|BEARINGS?|DISTANCES?|THENCE|BEGINNING\s+AT|AREA\s*[:=]|CONTAINING\s+AN\s+AREA)\b|"
+        r"\b\d{1,3}\s*[-–—]\s*\d{1,3}\b|\b[NS]\.?\s*\d{1,2}\s*(?:°|º|deg|d))",
+        re.IGNORECASE,
+    )
+    ys: list[tuple[float, float]] = []
+    for line in ocr_lines:
+        txt = str(line.get("text") or "")
+        box = line.get("box")
+        if cue_re.search(txt) and isinstance(box, list) and len(box) == 4:
+            ys.append((float(box[1]), float(box[3])))
+    if ys:
+        y1 = max(0.0, min(p[0] for p in ys) - 0.06)
+        y2 = min(1.0, max(p[1] for p in ys) + 0.06)
+        if y2 - y1 > 0.78 or y2 - y1 < 0.08:
+            y1, y2 = 0.24, 0.88
+    else:
+        y1, y2 = 0.24, 0.88
+    py1 = max(0, int(round(y1 * h)))
+    py2 = min(h, int(round(y2 * h)))
+    if py2 - py1 < 60:
+        return None
+    return image[py1:py2, :]
+
+
+def _auto_zoom_traverse_recheck(
+    image: np.ndarray,
+    model: str,
+    ocr_lines: list[dict[str, object]],
+    vision_raw: str,
+    ocr_raw: str,
+    text: str,
+    raw_text: str,
+    issues: list[str],
+    verification: dict[str, object],
+) -> tuple[str, str, list[str], dict[str, object]]:
+    if verification.get("verified"):
+        return text, raw_text, issues, verification
+    combined = f"{vision_raw}\n{ocr_raw}"
+    looks_like_traverse = (
+        int(verification.get("leg_count") or 0) >= 1
+        or bool(
+            re.search(
+                r"\b(?:BEARINGS?|DISTANCES?|THENCE|BEGINNING\s+AT|TO\s+CORNER\s+1|TIE\s+POINT)\b",
+                combined,
+                re.IGNORECASE,
+            )
+        )
+    )
+    if not looks_like_traverse:
+        return text, raw_text, issues, verification
+
+    roi = _detect_traverse_roi(image, ocr_lines)
+    if roi is None:
+        return text, raw_text, issues, verification
+
+    roi_clean = _flatten_illumination(roi)
+    zoom_vision = ""
+    zoom_ocr = ""
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        v_fut = pool.submit(_deep_read_image, roi_clean, model)
+        o_fut = pool.submit(scan_image_array_with_details, roi_clean, None)
+        try:
+            zoom_vision = v_fut.result()
+        except Exception:
+            zoom_vision = ""
+        try:
+            zoom_ocr, _ = o_fut.result()
+        except Exception:
+            zoom_ocr = ""
+
+    stated_area = _extract_stated_area_from_text(combined) or _extract_stated_area_from_text(
+        f"{zoom_vision}\n{zoom_ocr}"
+    )
+    candidate_pools: list[tuple[str, list[dict[str, object]]]] = []
+    for tag, src in (
+        ("zoom_vision", zoom_vision),
+        ("zoom_ocr", zoom_ocr),
+        ("full_vision", vision_raw),
+        ("full_ocr", ocr_raw),
+    ):
+        legs, area_cand = _extract_legs_from_any_text(src)
+        if area_cand and not stated_area:
+            stated_area = area_cand
+        if legs:
+            repaired = _repair_single_leg_universal(legs, stated_area)
+            candidate_pools.append((tag, repaired))
+
+    best_score = float(verification.get("score") or -9999.0)
+    best_legs: list[dict[str, object]] | None = None
+    best_q: dict[str, object] | None = None
+    best_tag = str(verification.get("engine") or "vision")
+
+    for tag, cand_legs in candidate_pools:
+        q = _evaluate_traverse_quality(cand_legs, stated_area)
+        if float(q["score"]) > best_score + 1.0:
+            best_score = float(q["score"])
+            best_legs = cand_legs
+            best_q = q
+            best_tag = tag
+
+    for i in range(len(candidate_pools)):
+        for j in range(i + 1, len(candidate_pools)):
+            fused = _fuse_leg_lists(candidate_pools[i][1], candidate_pools[j][1], stated_area)
+            if not fused:
+                continue
+            fused = _repair_single_leg_universal(fused, stated_area)
+            q = _evaluate_traverse_quality(fused, stated_area)
+            if float(q["score"]) > best_score + 1.0:
+                best_score = float(q["score"])
+                best_legs = fused
+                best_q = q
+                best_tag = f"fused({candidate_pools[i][0]}+{candidate_pools[j][0]})"
+
+    if best_legs is not None and best_q is not None:
+        base_doc = raw_text or text or vision_raw or ocr_raw
+        new_text = _format_canonical_title_text(base_doc, best_legs) or _replace_traverse_legs_in_summary(base_doc, best_legs)
+        new_issues = _traverse_integrity_issues(best_legs)
+        new_ver = {**best_q, "engine": best_tag, "issues": new_issues}
+        return new_text, new_text, new_issues, new_ver
+
+    return text, raw_text, issues, verification
+
+
+def _ocr_mean_confidence(ocr_lines: list[dict[str, object]]) -> float:
+    scores = [
+        float(line["confidence"])
+        for line in ocr_lines
+        if isinstance(line, dict)
+        and isinstance(line.get("confidence"), (int, float))
+        and len(str(line.get("text") or "").strip()) >= 3
+    ]
+    return (sum(scores) / len(scores)) if scores else 0.0
+
+
+def _looks_like_traverse_page(text: str, leg_count: int) -> bool:
+    if leg_count >= 1:
+        return True
+    if re.search(
+        r"\b(?:BEARINGS?|DISTANCES?|THENCE|BEGINNING\s+AT|TO\s+CORNER\s+1|TIE\s+POINT|"
+        r"TO\s+POINT|PARCEL\s+OF|BOUNDED|SUBDIVISION\s+PLAN|SQUARE\s+MET(?:ER|RE)S?|"
+        r"TH[A-Z]{2,4}C[A-Z]?)\b",
+        text,
+        re.IGNORECASE,
+    ):
+        return True
+    if len(re.findall(r"\b\d{1,4}\.\d{1,2}\s*\.?\s*m\.?\b", text, re.IGNORECASE)) >= 2:
+        return True
+    return False
+
+
+def _fast_scan_and_verify(
+    image: np.ndarray,
+    model: str,
+    force_vision: bool = True,
+) -> tuple[str, str, list[dict[str, object]], list[str], dict[str, object], list[dict[str, object]], str]:
+    # Unified automatic Vision AI + RapidOCR pipeline (no manual checkbox required):
+    # Pass 1 (~3-5s wall time): Vision AI (GPU) and RapidOCR (CPU) run IN PARALLEL, then reconcile mathematically.
+    # Pass 2 (ONLY if Pass 1 traverse fails verification): High-res cropped bearing-block Vision re-read + 4-way leg fusion.
+    # Pass 3 (ONLY if traverse STILL fails): Closed-loop math-guided visual self-correction.
+    # Pass 4 (ONLY if tabular BOUNDARIES rows are shifted/corrupt/missing): Geometry-guided AI boundary re-read.
+    # Pass 5 (ONLY if OCR typos remain): Automatic AI proofreader (strictly locks verified traverse geometry).
+    t0 = time.perf_counter()
+    requested = "" if (not model or model.lower() in {"auto", "default"}) else model
+    primary_model, secondary_model = _resolve_vision_models(requested)
+    active_model = primary_model
+
+    vision_raw = ""
+    vision_errors: list[str] = []
+    ocr_raw = ""
+    ocr_lines: list[dict[str, object]] = []
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        v_fut = pool.submit(_deep_read_image, image, primary_model)
+        o_fut = pool.submit(scan_image_array_with_details, image, None)
+        try:
+            vision_raw = v_fut.result()
+        except (RuntimeError, OSError) as exc:
+            err_msg = f"Vision AI ({primary_model}) error: {exc}"
+            vision_errors.append(err_msg)
+            print(f"[WARN] {err_msg}", flush=True)
+        try:
+            ocr_raw, ocr_lines = o_fut.result()
+        except Exception:
+            ocr_raw, ocr_lines = "", []
+
+    # Secondary local Vision model fallback only if primary returned nothing
+    if not vision_raw.strip() and secondary_model:
+        try:
+            vision_raw = _deep_read_image(image, model=secondary_model)
+            if vision_raw.strip():
+                active_model = secondary_model
+        except (RuntimeError, OSError) as exc:
+            err_msg = f"Vision AI ({secondary_model}) error: {exc}"
+            vision_errors.append(err_msg)
+            print(f"[WARN] {err_msg}", flush=True)
+
+    if not vision_raw.strip() and not ocr_raw.strip():
+        if vision_errors:
+            raise RuntimeError("; ".join(vision_errors))
+        return "", "", ocr_lines, [], {"verified": False, "engine": "none", "elapsed_ms": 0}, [], ""
+
+    def finish(
+        text_out: str,
+        raw_out: str,
+        issues_out: list[str],
+        ver_dict: dict[str, object],
+        alt_text_for_meta: str = "",
+    ) -> tuple[str, str, list[dict[str, object]], list[str], dict[str, object], list[dict[str, object]], str]:
+        elapsed_ms = int(round((time.perf_counter() - t0) * 1000))
+        ver_final = {**ver_dict, "elapsed_ms": elapsed_ms}
+        meta_pool = "\n".join(p for p in (raw_out, alt_text_for_meta) if p.strip())
+        enc = extract_encumbrances(raw_out) or extract_encumbrances(meta_pool)
+        owner = _extract_registered_owner(raw_out) or _extract_registered_owner(meta_pool)
+        return text_out, raw_out, ocr_lines, issues_out, ver_final, enc, owner
+
+    o_legs, o_area = _extract_legs_from_any_text(ocr_raw)
+    text, raw_text, issues, verification = _reconcile_vision_and_ocr(vision_raw, ocr_raw)
+    if verification.get("engine") == "vision":
+        verification["engine"] = active_model
+    if not vision_raw.strip() and vision_errors:
+        issues = list(dict.fromkeys([*vision_errors, *issues]))
+        verification["vision_error"] = vision_errors[0]
+
+    has_traverse_cues = _looks_like_traverse_page(
+        f"{vision_raw}\n{ocr_raw}",
+        int(verification.get("leg_count") or 0),
+    )
+    roi_img = _detect_traverse_roi(image, ocr_lines) if has_traverse_cues else None
+
+    # Pass 2: High-Res Native-Crop Bearing-Block Re-Read (ONLY when Pass 1 traverse failed verification)
+    zoom_vision = ""
+    zoom_ocr = ""
+    if has_traverse_cues and not verification.get("verified") and roi_img is not None:
+        roi_clean = _flatten_illumination(roi_img)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            zv_fut = pool.submit(_deep_read_image, roi_img, active_model, True) if vision_raw.strip() else None
+            zo_fut = pool.submit(scan_image_array_with_details, roi_clean, None)
+            if zv_fut is not None:
+                try:
+                    zoom_vision = zv_fut.result()
+                except Exception as exc:
+                    print(f"[WARN] Zoom ROI Vision ({active_model}) skipped: {exc}", flush=True)
+            try:
+                zoom_ocr, _ = zo_fut.result()
+            except Exception:
+                zoom_ocr = ""
+
+        if zoom_vision.strip() or zoom_ocr.strip():
+            combined_area_src = f"{vision_raw}\n{zoom_vision}\n{ocr_raw}\n{zoom_ocr}"
+            area_val = _extract_stated_area_from_text(combined_area_src)
+            pools: list[tuple[str, list[dict[str, object]]]] = []
+            for tag, src in (
+                (f"{active_model}-zoom", zoom_vision),
+                (active_model, vision_raw),
+                ("zoom_ocr", zoom_ocr),
+                ("rapidocr", ocr_raw),
+            ):
+                if not src.strip():
+                    continue
+                cand_legs, c_area = _extract_legs_from_any_text(src)
+                if c_area and not area_val:
+                    area_val = c_area
+                if cand_legs:
+                    pools.append((tag, cand_legs))
+
+            best_score = float(verification.get("score") or -9999.0)
+            best_legs: list[dict[str, object]] | None = None
+            best_q: dict[str, object] | None = None
+            best_tag = str(verification.get("engine") or active_model)
+
+            for tag, cand_legs in pools:
+                repaired = _repair_two_leg_ocr_digits(_repair_single_leg_universal(cand_legs, area_val), area_val)
+                q = _evaluate_traverse_quality(repaired, area_val)
+                if float(q["score"]) > best_score + 1.0:
+                    best_score, best_legs, best_q, best_tag = float(q["score"]), repaired, q, tag
+
+            for i in range(len(pools)):
+                for j in range(i + 1, len(pools)):
+                    fused = _fuse_leg_lists(pools[i][1], pools[j][1], area_val)
+                    if not fused:
+                        continue
+                    fused = _repair_two_leg_ocr_digits(_repair_single_leg_universal(fused, area_val), area_val)
+                    q = _evaluate_traverse_quality(fused, area_val)
+                    if float(q["score"]) > best_score + 1.0:
+                        best_score = float(q["score"])
+                        best_legs = fused
+                        best_q = q
+                        best_tag = f"fused({pools[i][0]}+{pools[j][0]})"
+
+            if best_legs is not None and best_q is not None:
+                base_doc = raw_text or text or vision_raw or ocr_raw
+                new_text = _format_canonical_title_text(base_doc, best_legs) or _replace_traverse_legs_in_summary(base_doc, best_legs)
+                new_issues = _traverse_integrity_issues(best_legs)
+                text, raw_text, issues = new_text, new_text, new_issues
+                verification = {**best_q, "engine": best_tag, "issues": new_issues}
+
+    # Pass 3: Closed-Loop Math-Guided Visual Self-Correction (ONLY if traverse STILL failed verification)
+    reverify_raw = ""
+    if has_traverse_cues and not verification.get("verified"):
+        cur_legs, cur_area = _extract_legs_from_any_text(text or raw_text)
+        target_roi = roi_img if roi_img is not None else image
+        try:
+            reverify_raw = _ai_reverify_traverse_with_image(target_roi, cur_legs, cur_area or o_area, active_model)
+        except Exception as exc:
+            print(f"[WARN] Math-guided visual self-correction skipped: {exc}", flush=True)
+        if reverify_raw.strip():
+            r_legs, r_area = _extract_legs_from_any_text(reverify_raw)
+            area_val = cur_area or r_area or o_area
+            cand_sets = [("ai-reverify", r_legs)]
+            if cur_legs and r_legs:
+                f_cr = _fuse_leg_lists(cur_legs, r_legs, area_val)
+                if f_cr:
+                    cand_sets.append(("fused(reverify+prev)", f_cr))
+            for tag, c_legs in cand_sets:
+                if len(c_legs) < 3:
+                    continue
+                c_rep = _repair_two_leg_ocr_digits(_repair_single_leg_universal(c_legs, area_val), area_val)
+                rq = _evaluate_traverse_quality(c_rep, area_val)
+                if float(rq["score"]) > float(verification.get("score") or -9999.0) + 1.0:
+                    base_doc = raw_text or text or vision_raw or ocr_raw
+                    new_text = _format_canonical_title_text(base_doc, c_rep) or _replace_traverse_legs_in_summary(base_doc, c_rep)
+                    new_issues = _traverse_integrity_issues(c_rep)
+                    text, raw_text, issues = new_text, new_text, new_issues
+                    verification = {**rq, "engine": tag, "issues": new_issues}
+
+    # Pass 4: Geometry-Guided AI Boundary Re-Read (ONLY when tabular BOUNDARIES rows are shifted/corrupt/missing)
+    cur_doc_for_bnd = text or raw_text.strip()
+    cur_legs_for_bnd, _ = _extract_legs_from_any_text(cur_doc_for_bnd)
+    if len(cur_legs_for_bnd) >= 3:
+        bnd_map_now, has_bnd_now = _extract_boundary_map_py(cur_doc_for_bnd, len(cur_legs_for_bnd))
+        has_tabular_bnd = bool(re.search(r"\bBOUNDARIES\s*:", cur_doc_for_bnd, re.IGNORECASE))
+        if has_bnd_now and has_tabular_bnd and _boundary_map_has_corruption(bnd_map_now, len(cur_legs_for_bnd)):
+            re_bnd = _ai_reverify_boundaries_with_image(
+                image, ocr_lines, cur_legs_for_bnd, bnd_map_now, active_model
+            )
+            if re_bnd:
+                re_clean = {k: v[1] for k, v in re_bnd.items()}
+                if (not _boundary_map_has_corruption(re_clean, len(cur_legs_for_bnd))) or len(re_bnd) > len(bnd_map_now):
+                    updated_doc = _inject_reverified_boundaries(cur_doc_for_bnd, len(cur_legs_for_bnd), re_bnd)
+                    text = _format_canonical_title_text(updated_doc, cur_legs_for_bnd) or updated_doc
+                    raw_text = text
+
+    # Pass 5: Automatic AI Proofreader when garbled OCR words/typos remain (strictly preserves verified legs)
+    out_text = text or raw_text.strip()
+    if out_text and _text_needs_ai_proofread(out_text):
+        ver_legs, _ = _extract_legs_from_any_text(out_text)
+        locked = ver_legs if verification.get("verified") else None
+        polished = _ai_proofread_title_text(out_text, locked, model=active_model)
+        if polished and polished.strip():
+            p_legs, p_area = _extract_legs_from_any_text(polished)
+            pq = _evaluate_traverse_quality(p_legs, p_area)
+            if locked or not ver_legs or float(pq["score"]) >= float(verification.get("score") or -9999.0) - 2.0:
+                text = polished
+                raw_text = polished
+                if not locked and float(pq["score"]) > float(verification.get("score") or -9999.0) + 1.0:
+                    issues = _traverse_integrity_issues(p_legs)
+                    verification = {**pq, "engine": f"{verification.get('engine', active_model)}+proofread", "issues": issues}
+
+    return finish(
+        text or raw_text.strip(),
+        raw_text,
+        issues,
+        verification,
+        alt_text_for_meta=f"{vision_raw}\n{zoom_vision}\n{reverify_raw}\n{ocr_raw}\n{zoom_ocr}",
+    )
+
+_MODEL_PRIORITY = (
+    "qwen3.5:4b",
+    "qwen3.5:4b-q4_K_M",
+    "glm-ocr:latest",
+    "glm-ocr",
+    "glm-ocr:q8_0",
+    "qwen3-vl:4b",
+    "qwen3.5:2b",
+    "qwen3-vl:2b",
+    "qwen2.5vl:3b",
+)
+_CACHED_OLLAMA_MODELS: tuple[float, list[str]] = (0.0, [])
+
+
+def _list_installed_ollama_models(force: bool = False) -> list[str]:
+    global _CACHED_OLLAMA_MODELS
+    now = time.monotonic()
+    if not force and (now - _CACHED_OLLAMA_MODELS[0]) < 20.0 and _CACHED_OLLAMA_MODELS[1]:
+        return _CACHED_OLLAMA_MODELS[1]
+    request = Request(OLLAMA_TAGS_URL, headers={"Accept": "application/json"})
+    try:
+        with urlopen(request, timeout=3) as response:
+            body = response.read(1024 * 1024 + 1)
+    except (HTTPError, URLError, OSError):
+        return []
+    if len(body) > 1024 * 1024:
+        return []
+    try:
+        payload = json.loads(body.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return []
+    if not isinstance(payload, dict) or not isinstance(payload.get("models"), list):
+        return []
+    models = sorted(
+        {
+            entry["name"]
+            for entry in payload["models"]
+            if isinstance(entry, dict)
+            and isinstance(entry.get("name"), str)
+            and re.fullmatch(r"[A-Za-z0-9._:/-]{1,128}", entry["name"])
+        }
+    )
+    _CACHED_OLLAMA_MODELS = (now, models)
+    return models
+
+
+def _match_installed_model(installed: list[str], prefix_or_name: str) -> str | None:
+    target = prefix_or_name.lower()
+    for name in installed:
+        if name.lower() == target:
+            return name
+    base = target.split(":", 1)[0]
+    if ":" not in target:
+        for name in installed:
+            if name.lower().startswith(base + ":"):
+                return name
+    return None
+
+
+def _resolve_vision_models(requested: str = "") -> tuple[str, str | None]:
+    installed = _list_installed_ollama_models()
+    req = (requested or "").strip()
+    if req and req.lower() not in {"auto", "default"} and not req.lower().startswith("gemini-"):
+        primary = _match_installed_model(installed, req) or req
+    else:
+        env_override = os.environ.get("OLLAMA_VISION_MODEL", "").strip()
+        if env_override:
+            primary = _match_installed_model(installed, env_override) or env_override
+        else:
+            primary = ""
+            for candidate in _MODEL_PRIORITY:
+                hit = _match_installed_model(installed, candidate)
+                if hit:
+                    primary = hit
+                    break
+            if not primary:
+                primary = VISION_MODEL
+
+    secondary: str | None = None
+    prim_low = primary.lower()
+    fallback_order = (
+        ("glm-ocr:latest", "glm-ocr", "glm-ocr:q8_0", "qwen3-vl:4b", "qwen2.5vl:3b")
+        if prim_low.startswith("qwen3.5")
+        else ("qwen3.5:4b", "glm-ocr:latest", "glm-ocr", "qwen3-vl:4b", "qwen2.5vl:3b")
+    )
+    for candidate in fallback_order:
+        hit = _match_installed_model(installed, candidate)
+        if hit and hit.lower() != prim_low:
+            secondary = hit
+            break
+    return primary, secondary
+
+
 def _call_ollama_vision(
     encoded_image_b64: str,
     prompt: str,
     options: dict[str, object],
     model: str = VISION_MODEL,
 ) -> dict[str, object]:
-    payload = {
-        "model": model,
-        "stream": False,
-        "think": False,
-        "keep_alive": "15m",
-        "options": options,
-        "messages": [
-            {
-                "role": "user",
-                "content": prompt,
-                "images": [encoded_image_b64],
-            }
-        ],
-    }
-    request = Request(
-        OLLAMA_CHAT_URL,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    try:
+    def send_once(include_think: bool) -> dict[str, object]:
+        payload: dict[str, object] = {
+            "model": model,
+            "stream": False,
+            "keep_alive": "30m",
+            "options": options,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": prompt,
+                    "images": [encoded_image_b64],
+                }
+            ],
+        }
+        low = model.lower()
+        if include_think and low.startswith(("qwen3.5", "qwen3-vl", "qwen3:")):
+            payload["think"] = False
+
+        request = Request(
+            OLLAMA_CHAT_URL,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
         with urlopen(request, timeout=180) as response:
             response_body = response.read(MAX_TEXT_BYTES + 1)
+        if len(response_body) > MAX_TEXT_BYTES:
+            raise RuntimeError("Local Ollama response exceeded the 2 MiB limit.")
+        result = json.loads(response_body.decode("utf-8"))
+        if not isinstance(result, dict):
+            raise RuntimeError("Local Ollama returned an invalid JSON response.")
+        return result
+
+    try:
+        return send_once(include_think=True)
     except HTTPError as exc:
         detail = exc.read(2048).decode("utf-8", errors="replace").strip()
+        if exc.code == 400 and "think" in detail.lower():
+            try:
+                return send_once(include_think=False)
+            except Exception:
+                pass
         suffix = f": {detail}" if detail else ""
-        raise RuntimeError(f"Local Ollama returned HTTP {exc.code}{suffix}") from exc
+        raise RuntimeError(f"Local Ollama ({model}) returned HTTP {exc.code}{suffix}") from exc
     except URLError as exc:
         raise RuntimeError(
             "Cannot reach local Ollama at http://127.0.0.1:11434. "
-            f"Start Ollama and ensure model {VISION_MODEL} is available."
+            f"Start Ollama and run: ollama pull {model}"
         ) from exc
-    except OSError as exc:
-        raise RuntimeError(f"Local Ollama request failed: {exc}") from exc
-    if len(response_body) > MAX_TEXT_BYTES:
-        raise RuntimeError("Local Ollama response exceeded the 2 MiB limit.")
-    try:
-        result = json.loads(response_body.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise RuntimeError("Local Ollama returned an invalid JSON response.") from exc
-    if not isinstance(result, dict):
-        raise RuntimeError("Local Ollama returned an invalid JSON response.")
-    return result
+    except OSError as exc:
+        raise RuntimeError(f"Local Ollama ({model}) request failed: {exc}") from exc
+
+def _looks_like_thinking_monologue(text: str) -> bool:
+    s = str(text or "").strip()
+    if not s:
+        return True
+    return bool(
+        re.match(
+            r"^(?:Thinking\s+Process\s*:|"
+            r"(?:Okay|Sure|Alright|First|Now|Next)[,!]?\s+(?:let'?s|I\s+(?:need|will|should))|"
+            r"Let'?s\s+(?:\w+\s+){0,2}(?:analyze|examine|read|transcribe|look|extract|check)|"
+            r"1\.\s*\*{0,2}(?:Understand|Analyze|Examine|Identify|Review|Task|Goal|Read)|"
+            r"The\s+user\s+(?:wants|provided|is\s+asking)|"
+            r"I\s+(?:need|will|should)\s+to\s+(?:transcribe|read|extract))",
+            s,
+            re.IGNORECASE,
+        )
+    )
 
 
-def _deep_read_image(image: np.ndarray, model: str = VISION_MODEL) -> str:
+def _extract_ollama_message_text(result: dict[str, object]) -> tuple[str, str]:
+    message = result.get("message")
+    if not isinstance(message, dict):
+        message = {}
+    content = message.get("content")
+    thinking = message.get("thinking")
+    content_str = content if isinstance(content, str) else ""
+    thinking_str = thinking if isinstance(thinking, str) else ""
+    content_str = re.sub(r"<think>[\s\S]*?</think>", "", content_str, flags=re.IGNORECASE).strip()
+    if _looks_like_thinking_monologue(content_str):
+        content_str = ""
+    return content_str, thinking_str.strip()
+
+
+def _deep_read_image(
+    image: np.ndarray,
+    model: str = VISION_MODEL,
+    roi_mode: bool = False,
+) -> str:
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
     skew_angle = _estimate_skew_angle(gray)
     if 0.3 <= abs(skew_angle) <= 5.0:
         image = _rotate_bound(image, skew_angle)
 
-    def encode_image(max_edge: int) -> str:
-        height, width = image.shape[:2]
-        scale = min(1.0, max_edge / max(width, height))
-        resized = image
-        if scale < 1:
-            resized = cv2.resize(
-                image,
-                (max(1, round(width * scale)), max(1, round(height * scale))),
-                interpolation=cv2.INTER_AREA,
-            )
-        try:
-            cleaned_img = _suppress_red_stamps(resized)
-            lab = cv2.cvtColor(cleaned_img, cv2.COLOR_BGR2LAB)
-            l_ch, a_ch, b_ch = cv2.split(lab)
-            l_ch = cv2.createCLAHE(clipLimit=1.4, tileGridSize=(8, 8)).apply(l_ch)
-            resized = cv2.cvtColor(cv2.merge((l_ch, a_ch, b_ch)), cv2.COLOR_LAB2BGR)
-        except Exception:
-            pass
-        encoded_ok, encoded_image = cv2.imencode(
-            ".jpg",
-            resized,
-            [cv2.IMWRITE_JPEG_QUALITY, 90],
-        )
-        if not encoded_ok:
-            raise RuntimeError("Could not encode the image for local vision reading.")
-        return base64.b64encode(encoded_image.tobytes()).decode("ascii")
+    requested = "" if (not model or model.lower() in {"auto", "default"}) else model
+    target_model = _resolve_vision_models(requested)[0]
+    low = target_model.lower()
+    is_glm_ocr = low.startswith("glm-ocr")
+    is_qwen3 = low.startswith(("qwen3.5", "qwen3-vl"))
+    if roi_mode:
+        max_edge = 1600
+    else:
+        max_edge = 1344 if is_glm_ocr else (1400 if is_qwen3 else MAX_VISION_IMAGE_EDGE)
 
-    prompt = (
-        "Transcribe this single page of a Philippine land title or survey plan "
-        "accurately as clean plain text. Preserve all printed details exactly: "
-        "TCT/OCT No., Page No., LOT NO., PLAN NO. (including alphanumeric codes "
-        "like (LRA)PSD-E2022011638), LOCATION, Owner (and married spouse), "
-        "BOUNDARIES rows (keep full multi-point chains like 1-2-3 or 4-5-6-7-8, "
-        "direction like SW, WEST, and adjoining lot/river/road on one line), "
-        "TIE POINT, TO CORNER 1 row, every LINE BEARING DISTANCE row (preserve "
-        "degrees °, minutes ', seconds \", N/S/E/W, and exact decimals), AREA, "
-        "DATE OF SURVEY / DATE OF SUBDIVISION SURVEY, and MEMORANDUM OF "
-        "ENCUMBRANCES Entry No. and Date. Keep each table row on its own single "
-        "line separated by spaces (NO Markdown tables, pipes |, **bold**, "
-        "*italics*, # headings, or code fences). Never drop or merge rows; mark "
-        "unreadable text [illegible]. Ignore vertical barcodes, QR codes, and "
-        "stamps."
+    height, width = image.shape[:2]
+    scale = min(1.0, max_edge / max(width, height))
+    resized = image
+    if scale < 1:
+        resized = cv2.resize(
+            image,
+            (max(1, round(width * scale)), max(1, round(height * scale))),
+            interpolation=cv2.INTER_AREA,
+        )
+    try:
+        resized = _enhance_blurry_document(resized, strong=roi_mode)
+    except Exception:
+        pass
+
+    encoded_ok, encoded_image = cv2.imencode(
+        ".jpg",
+        resized,
+        [cv2.IMWRITE_JPEG_QUALITY, 94 if roi_mode else 92],
     )
-    default_options: dict[str, object] = {
-        "temperature": 0.0,
-        "repeat_penalty": 1.06,
-        "repeat_last_n": 64,
-        "num_ctx": 4096,
-        "num_predict": 1400,
-    }
-    attempt_one_options = dict(default_options)
-    if os.environ.get("OLLAMA_VISION_CPU", "").strip() == "1":
-        attempt_one_options["num_gpu"] = 0
+    if not encoded_ok:
+        raise RuntimeError("Could not encode the image for local vision reading.")
+    encoded_b64 = base64.b64encode(encoded_image.tobytes()).decode("ascii")
 
-    def read_response(
-        encoded_image_b64: str,
-        request_prompt: str,
-        options: dict[str, object],
-    ) -> tuple[str, str, dict[str, object]]:
-        result = _call_ollama_vision(
-            encoded_image_b64, request_prompt, options, model=model
+    if is_glm_ocr:
+        prompt = "Text Recognition:"
+        options: dict[str, object] = {
+            "temperature": 0.0,
+            "repeat_penalty": 1.15,
+            "repeat_last_n": 128,
+            "num_ctx": 16384,
+            "num_predict": 2048,
+            "stop": ["<|user|>", "<|endoftext|>"],
+        }
+    elif roi_mode:
+        prompt = (
+            "Transcribe ONLY the printed technical description, tie point, bearing/distance "
+            "lines (exact degrees °, minutes ', seconds \", N/S/E/W, and distances in meters), "
+            "boundaries, and area from this cropped Philippine land title section verbatim as plain text. "
+            "Double-check every single digit and compass letter. No Markdown, pipes, or commentary."
         )
-        message = result.get("message")
-        if not isinstance(message, dict):
-            message = {}
-        raw_content = message.get("content")
-        thinking = message.get("thinking")
-        raw_text = raw_content if isinstance(raw_content, str) else ""
-        thinking_text = thinking if isinstance(thinking, str) else ""
-        stripped_content = raw_text.strip()
-        transcription = _strip_markdown_formatting(stripped_content).strip()
-        if not transcription and stripped_content:
-            transcription = stripped_content
-        return transcription, thinking_text, result
+        options = {
+            "temperature": 0.0,
+            "repeat_penalty": 1.04,
+            "repeat_last_n": 64,
+            "num_ctx": 4096,
+            "num_predict": 1100,
+        }
+    else:
+        prompt = (
+            "Transcribe all printed text from this Philippine land title, survey plan, "
+            "or Memorandum of Encumbrances page verbatim as plain text. "
+            "Keep every title number, lot and plan number, owner name, location, "
+            "EVERY adjoining boundary row or clause for ALL sides (every BOUNDARIES line 1-2, 2-3, ..., N-1 with direction and full adjoining lot/road/creek/owner name, and every Bounded-on / along-line clause — never skip or merge any side), tie point, bearing (exact degrees °, minutes ', seconds \", N/S/E/W), "
+            "distance, area, corner description, survey dates, geodetic engineer, and "
+            "encumbrance entry exactly as printed. "
+            "Keep each table row on one line separated by spaces, with no Markdown "
+            "formatting, pipes, or commentary."
+        )
+        options = {
+            "temperature": 0.0,
+            "repeat_penalty": 1.05,
+            "repeat_last_n": 64,
+            "num_ctx": 4096,
+            "num_predict": 1400 if is_qwen3 else 1100,
+        }
+    if os.environ.get("OLLAMA_VISION_CPU", "").strip() == "1":
+        options["num_gpu"] = 0
 
-    def is_repeat_limit_error(exc: RuntimeError) -> bool:
-        message = str(exc).lower()
-        return "http 500" in message and "token repeat limit reached" in message
+    result = _call_ollama_vision(encoded_b64, prompt, options, model=target_model)
+    raw_text, thinking_text = _extract_ollama_message_text(result)
+
+    # Guard against Ollama qwen3.5 routing output into message.thinking while avoiding chain-of-thought dumps
+    if not raw_text and thinking_text:
+        if not _looks_like_thinking_monologue(thinking_text):
+            raw_text = thinking_text
+        else:
+            print(
+                f"[INFO] {target_model} emitted reasoning instead of direct transcription; retrying with /no_think...",
+                flush=True,
+            )
+            retry_res = _call_ollama_vision(
+                encoded_b64,
+                "/no_think\n" + prompt,
+                {**options, "num_predict": 1600},
+                model=target_model,
+            )
+            retry_content, retry_thinking = _extract_ollama_message_text(retry_res)
+            if retry_content:
+                raw_text = retry_content
+            elif retry_thinking and not _looks_like_thinking_monologue(retry_thinking):
+                raw_text = retry_thinking
+
+    transcription = _strip_markdown_formatting(raw_text.strip()).strip()
+    if not transcription and raw_text.strip():
+        transcription = raw_text.strip()
+    if not transcription:
+        raise RuntimeError(
+            f"Local Ollama ({target_model}) returned empty transcription. "
+            f"Verify it is installed with: ollama pull {target_model}"
+        )
+    return transcription
+
+_TEXT_LLM_PRIORITY = (
+    "qwen3.5:4b",
+    "qwen3.5:4b-q4_K_M",
+    "qwen3-vl:4b",
+    "qwen3.5:2b",
+    "qwen3-vl:2b",
+    "qwen2.5vl:3b",
+)
+
+
+def _resolve_text_llm_model(requested: str = "") -> str | None:
+    installed = _list_installed_ollama_models()
+    req = (requested or "").strip()
+    if req and req.lower() not in {"auto", "default"} and not req.lower().startswith(("glm-ocr", "gemini-")):
+        return _match_installed_model(installed, req) or req
+    for candidate in _TEXT_LLM_PRIORITY:
+        hit = _match_installed_model(installed, candidate)
+        if hit:
+            return hit
+    for name in installed:
+        if not name.lower().startswith("glm-ocr"):
+            return name
+    return None
+
+
+def _call_ollama_text(
+    prompt: str,
+    model: str,
+    num_predict: int = 1400,
+) -> str:
+    def send_once(include_think: bool) -> dict[str, object]:
+        payload: dict[str, object] = {
+            "model": model,
+            "stream": False,
+            "keep_alive": "30m",
+            "options": {
+                "temperature": 0.0,
+                "repeat_penalty": 1.05,
+                "repeat_last_n": 64,
+                "num_ctx": 4096,
+                "num_predict": num_predict,
+            },
+            "messages": [{"role": "user", "content": prompt}],
+        }
+        low = model.lower()
+        if include_think and low.startswith(("qwen3.5", "qwen3-vl", "qwen3:")):
+            payload["think"] = False
+        request = Request(
+            OLLAMA_CHAT_URL,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urlopen(request, timeout=120) as response:
+            body = response.read(MAX_TEXT_BYTES + 1)
+        if len(body) > MAX_TEXT_BYTES:
+            raise RuntimeError("Local Ollama text response exceeded limit.")
+        data = json.loads(body.decode("utf-8"))
+        return data if isinstance(data, dict) else {}
 
     try:
-        response_data = read_response(
-            encode_image(MAX_VISION_IMAGE_EDGE), prompt, attempt_one_options
+        res = send_once(include_think=True)
+    except HTTPError as exc:
+        detail = exc.read(1024).decode("utf-8", errors="replace").strip()
+        if exc.code == 400 and "think" in detail.lower():
+            res = send_once(include_think=False)
+        else:
+            raise RuntimeError(f"Ollama text model ({model}) HTTP {exc.code}: {detail}") from exc
+    except (URLError, OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise RuntimeError(f"Ollama text model ({model}) failed: {exc}") from exc
+
+    content, thinking = _extract_ollama_message_text(res)
+    if not content and thinking and not _looks_like_thinking_monologue(thinking):
+        content = thinking
+    return _strip_markdown_formatting(content.strip()).strip()
+
+
+def _text_needs_ai_proofread(text: str) -> bool:
+    s = str(text or "").strip()
+    if len(s) < 60:
+        return False
+    if "[illegible]" in s.lower():
+        return True
+    if _known_word_ratio(s) < 0.82:
+        return True
+    if re.search(
+        r"\b(?:thoxc[oa]?|thonco|bogirniag|coatalning|prwvico|munieipality|sltuated|"
+        r"al0ng|a1ong|lino\s+\d|doc\.\s*\d|dor\.\s*\d|dog\.\s*\d)\b",
+        s,
+        re.IGNORECASE,
+    ):
+        return True
+    return False
+
+
+def _ai_reverify_traverse_with_image(
+    roi_image: np.ndarray,
+    current_legs: list[dict[str, object]],
+    stated_area: float | None,
+    model: str,
+) -> str:
+    # Closed-loop Math-Guided Visual Re-Inspection:
+    # Show the sharpened cropped bearing block + exact closure error so the VLM re-checks blurry/inked digits.
+    target_model = _resolve_text_llm_model(model)
+    if not target_model:
+        return ""
+
+    enhanced = _enhance_blurry_document(roi_image, strong=True)
+    h, w = enhanced.shape[:2]
+    scale = min(1.0, 1600.0 / max(w, h))
+    if scale < 1.0:
+        enhanced = cv2.resize(
+            enhanced,
+            (max(1, round(w * scale)), max(1, round(h * scale))),
+            interpolation=cv2.INTER_AREA,
         )
-    except RuntimeError as exc:
-        if not is_repeat_limit_error(exc):
-            raise
-        attempt_two_options = dict(default_options)
-        attempt_two_options.update({"temperature": 0.2, "repeat_penalty": 1.22})
-        if "num_gpu" in attempt_one_options:
-            attempt_two_options["num_gpu"] = 0
-        attempt_three_options = dict(attempt_two_options)
-        try:
-            response_data = read_response(
-                encode_image(1280),
-                f"{prompt}\nRequest ID: {uuid.uuid4().hex}",
-                attempt_two_options,
-            )
-        except RuntimeError as retry_exc:
-            if not is_repeat_limit_error(retry_exc):
-                raise
-            attempt_three_options["num_gpu"] = 0
-            response_data = read_response(
-                encode_image(1280),
-                f"{prompt}\nRequest ID: {uuid.uuid4().hex}",
-                attempt_three_options,
-            )
+    ok, enc = cv2.imencode(".jpg", enhanced, [cv2.IMWRITE_JPEG_QUALITY, 95])
+    if not ok:
+        return ""
+    b64 = base64.b64encode(enc.tobytes()).decode("ascii")
 
-    transcription, thinking, result = response_data
-    if transcription:
-        return transcription
-
-    empty_retry_options = dict(default_options)
-    empty_retry_options["repeat_penalty"] = 1.05
-    if "num_gpu" in attempt_one_options:
-        empty_retry_options["num_gpu"] = 0
-    retry_prompt = (
-        "Transcribe all printed text in this land title image verbatim as plain text."
-    )
-    transcription, thinking, result = read_response(
-        encode_image(1280), retry_prompt, empty_retry_options
-    )
-    if transcription:
-        return transcription
-    if thinking.strip():
-        return thinking.strip()
-
-    done_reason = result.get("done_reason")
-    prompt_eval_count = result.get("prompt_eval_count")
-    eval_count = result.get("eval_count")
-    raise RuntimeError(
-        f"Local Ollama ({model}) returned empty transcription "
-        f"(done_reason={done_reason!r}, prompt_eval_count={prompt_eval_count}, "
-        f"eval_count={eval_count}, thinking_chars={len(thinking)})."
+    dx = sum(float(l["distance"]) * math.sin(math.radians(_leg_azimuth(l))) for l in current_legs) if current_legs else 0.0
+    dy = sum(float(l["distance"]) * math.cos(math.radians(_leg_azimuth(l))) for l in current_legs) if current_legs else 0.0
+    err = math.hypot(dx, dy) if current_legs else 0.0
+    comp_area = _traverse_area(current_legs) if len(current_legs) >= 3 else 0.0
+    draft_lines = "\n".join(
+        f"  Leg {i + 1}: {l['ns']}. {int(l['deg']):02d} deg. {str(l['minutes']).zfill(2)}' "
+        f"{str(l['seconds']).zfill(2)}\" {l['ew']}., {l['distance']} m. to {l.get('target') or f'point {i + 2}'}"
+        for i, l in enumerate(current_legs)
+    ) or "  (previous pass could not extract all legs)"
+    area_hint = (
+        f"Stated area is {stated_area:.2f} sq.m., but the draft legs compute {comp_area:.2f} sq.m."
+        if stated_area
+        else ""
     )
 
+    prompt = (
+        "Carefully re-read this cropped Philippine land title technical description image. "
+        "The previous OCR read failed survey closure verification:\n"
+        f"{draft_lines}\n"
+        f"Closure error: {err:.3f} m (departure error {dx:+.3f} m, latitude error {dy:+.3f} m). {area_hint}\n"
+        "Inspect every blurred, faded, or ink-stamped digit (especially 3/5/8, 1/7/4, 0/6/9, N/S, E/W) "
+        "directly from the image. Do NOT invent fake numbers — read the true printed bearings and distances.\n"
+        "Output ONLY the corrected plain-text lines in this exact format (one leg per line, plus AREA line):\n"
+        "thence N. 00 deg. 00' 00\" E., 00.00 m. to point 2;\n"
+        "...\n"
+        "containing an area of ... SQUARE METERS."
+    )
+    options: dict[str, object] = {
+        "temperature": 0.0,
+        "repeat_penalty": 1.04,
+        "repeat_last_n": 64,
+        "num_ctx": 4096,
+        "num_predict": 1100,
+    }
+    if os.environ.get("OLLAMA_VISION_CPU", "").strip() == "1":
+        options["num_gpu"] = 0
+
+    result = _call_ollama_vision(b64, prompt, options, model=target_model)
+    content, thinking = _extract_ollama_message_text(result)
+    if not content and thinking and not _looks_like_thinking_monologue(thinking):
+        content = thinking
+    return _strip_markdown_formatting(content.strip()).strip()
+
+
+def _ai_proofread_title_text(
+    raw_text: str,
+    verified_legs: list[dict[str, object]] | None = None,
+    model: str = "",
+) -> str:
+    # Fix OCR typos, garbled words, misspelled Philippine places, adjoining lot names, and dates,
+    # then strictly re-inject verified_legs so math-verified bearings/distances are NEVER altered.
+    target_model = _resolve_text_llm_model(model)
+    if not target_model or not raw_text.strip():
+        return raw_text
+    clipped = raw_text.strip()[:5500]
+    prompt = (
+        "You are an expert Philippine Land Registration Authority (LRA) & Geodetic Engineering proofreader. "
+        "Clean up OCR typos, garbled words, broken punctuation, misspelled Philippine barangay/municipality/province names, "
+        "mangled adjoining lot labels (e.g. 'lino' -> 'line', 'Red Lot' -> 'Road Lot', 'plaxg' -> 'plan'), "
+        "garbled legal phrases ('thoxco' -> 'thence', 'Bogirniag' -> 'Beginning', 'coatalning' -> 'containing', "
+        "'doc./dor./dog./dot.' -> 'deg.'), and broken survey dates in the text below.\n"
+        "STRICT RULES:\n"
+        "1. Preserve EVERY number, title/TCT/OCT/plan/lot number, owner name, tie point, bearing, distance, area, survey date, and encumbrance entry. "
+        "CRITICAL FOR BOUNDARIES: Ensure EVERY boundary line (1-2, 2-3, ..., N-1) is aligned on its OWN row with its true DIRECTION and full ADJOINING LOT(S) ""(fix 1-row column shifts, strip leaked ADJOINING LOT(S) headers inside rows, and rejoin wrapped plan numbers like PSD-04-280248). "
+        "tie point, bearing, distance, area, survey date, and encumbrance entry. NEVER invent or delete boundary legs.\n"
+        "2. Keep the exact document structure (tabular BOUNDARIES / TIE POINT / LINE BEARING DISTANCE if present, or prose).\n"
+        "3. Output ONLY the cleaned plain text — NO commentary, NO explanations, NO Markdown formatting.\n\n"
+        "OCR TEXT TO CLEAN:\n"
+        f"{clipped}"
+    )
+    try:
+        cleaned = _call_ollama_text(prompt, model=target_model, num_predict=1500)
+    except Exception as exc:
+        print(f"[WARN] AI proofread skipped ({target_model}): {exc}", flush=True)
+        return raw_text
+    if not cleaned or len(cleaned) < max(40, int(len(clipped) * 0.45)):
+        return raw_text
+    if _looks_like_thinking_monologue(cleaned):
+        return raw_text
+
+    if verified_legs and len(verified_legs) >= 3:
+        rebuilt = _format_canonical_title_text(cleaned, verified_legs)
+        return rebuilt or cleaned
+    return _format_canonical_title_text(cleaned, None) or cleaned
 
 def _dxf_point(value: object) -> tuple[float, float]:
     if isinstance(value, dict):
@@ -3711,31 +5915,21 @@ def extract_ge_sheet_geometry(payload: dict[str, object]) -> dict[str, object]:
     }
 
 def _ollama_model_catalog() -> dict[str, object]:
-    request = Request(OLLAMA_TAGS_URL, headers={"Accept": "application/json"})
-    try:
-        with urlopen(request, timeout=3) as response:
-            body = response.read(1024 * 1024 + 1)
-    except (HTTPError, URLError, OSError):
-        return {"connected": False, "models": [], "active_model": VISION_MODEL}
-    if len(body) > 1024 * 1024:
-        return {"connected": False, "models": [], "active_model": VISION_MODEL}
-    try:
-        payload = json.loads(body.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError):
-        return {"connected": False, "models": [], "active_model": VISION_MODEL}
-    if not isinstance(payload, dict) or not isinstance(payload.get("models"), list):
-        return {"connected": False, "models": [], "active_model": VISION_MODEL}
-    models = sorted(
-        {
-            entry["name"]
-            for entry in payload["models"]
-            if isinstance(entry, dict)
-            and isinstance(entry.get("name"), str)
-            and re.fullmatch(r"[A-Za-z0-9._:/-]{1,128}", entry["name"])
-        }
-    )
-    return {"connected": True, "models": models, "active_model": VISION_MODEL}
-
+    models = _list_installed_ollama_models(force=True)
+    if not models:
+        request = Request(OLLAMA_TAGS_URL, headers={"Accept": "application/json"})
+        try:
+            with urlopen(request, timeout=3) as response:
+                response.read(1024)
+        except (HTTPError, URLError, OSError):
+            return {"connected": False, "models": [], "active_model": VISION_MODEL}
+    primary, secondary = _resolve_vision_models("")
+    return {
+        "connected": True,
+        "models": models,
+        "active_model": primary,
+        "fallback_model": secondary or "",
+    }
 
 # The packaged RapidOCR defaults shrink every page to a 2000 px long side and
 # squeeze each line of text into a 320 px recognition input. Both destroy small
@@ -4130,15 +6324,68 @@ def _prepare_ocr_variants(image: np.ndarray) -> list[np.ndarray]:
     ]
 
 def _suppress_red_stamps(image: np.ndarray) -> np.ndarray:
-    """Inpaint saturated red stamp pixels before converting the scan to grayscale."""
-    blue, green, red = cv2.split(image.astype(np.int16))
-    red_dominant = (red - np.maximum(green, blue)) > 25
-    red_saturated = (red - np.minimum(green, blue)) > 55
-    stamp_mask = ((red > 90) & red_dominant & red_saturated).astype(np.uint8) * 255
+    # Remove saturated red, blue, and purple/violet Registry ink stamps while keeping black/gray printed text.
+    if image is None or image.size == 0 or image.ndim != 3:
+        return image
+    b, g, r = cv2.split(image.astype(np.int16))
+    cmax = np.maximum(np.maximum(r, g), b)
+    cmin = np.minimum(np.minimum(r, g), b)
+    chroma = cmax - cmin
+
+    red_mask = (r > 85) & ((r - np.maximum(g, b)) > 25) & (chroma > 50)
+    blue_mask = (b > 75) & ((b - np.maximum(r, g)) > 22) & (chroma > 42)
+    purple_mask = (np.minimum(r, b) - g > 22) & (chroma > 42) & (cmax > 75)
+    dark_printed_ink = (cmax < 75) & (chroma < 35)
+    stamp_mask = ((red_mask | blue_mask | purple_mask) & (~dark_printed_ink)).astype(np.uint8) * 255
     if not np.any(stamp_mask):
         return image
-    return cv2.inpaint(image, stamp_mask, 3, cv2.INPAINT_TELEA)
+    stamp_mask = cv2.dilate(stamp_mask, np.ones((3, 3), np.uint8), iterations=1)
+    stamp_ratio = float(np.count_nonzero(stamp_mask)) / float(stamp_mask.size)
+    if stamp_ratio < 0.25:
+        return cv2.inpaint(image, stamp_mask, 3, cv2.INPAINT_TELEA)
+    out = image.copy()
+    bg_val = int(min(255, max(180, np.percentile(cv2.cvtColor(image, cv2.COLOR_BGR2GRAY), 88))))
+    out[stamp_mask > 0] = bg_val
+    return out
 
+
+def _enhance_blurry_document(image: np.ndarray, strong: bool = False) -> np.ndarray:
+    # Detect blurry/shadowed scans and restore crisp digit & letter edges without heavy halos.
+    try:
+        cleaned = _suppress_red_stamps(image)
+        gray = cv2.cvtColor(cleaned, cv2.COLOR_BGR2GRAY)
+        blur_score = float(cv2.Laplacian(gray, cv2.CV_64F).var())
+        is_blurry = blur_score < 140.0
+        lab = cv2.cvtColor(cleaned, cv2.COLOR_BGR2LAB)
+        l_ch, a_ch, b_ch = cv2.split(lab)
+
+        h, w = l_ch.shape[:2]
+        if h >= 64 and w >= 64:
+            sw, sh = max(16, w // 4), max(16, h // 4)
+            small_l = cv2.resize(l_ch, (sw, sh), interpolation=cv2.INTER_AREA)
+            k = max(7, min(19, round(max(sh, sw) * 0.035)))
+            if k % 2 == 0:
+                k += 1
+            bg_small = cv2.morphologyEx(
+                small_l,
+                cv2.MORPH_CLOSE,
+                cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)),
+            )
+            bg = cv2.resize(bg_small, (w, h), interpolation=cv2.INTER_LINEAR)
+            flat_l = cv2.divide(l_ch, np.maximum(bg, 1), scale=255)
+            l_ch = cv2.addWeighted(flat_l, 0.72, l_ch, 0.28, 0)
+
+        if is_blurry or strong:
+            l_ch = cv2.bilateralFilter(l_ch, 5, 22, 22)
+            l_ch = cv2.createCLAHE(clipLimit=1.8 if strong else 1.6, tileGridSize=(8, 8)).apply(l_ch)
+            blur1 = cv2.GaussianBlur(l_ch, (0, 0), 1.2)
+            amount = 1.65 if (is_blurry and strong) else (1.5 if is_blurry else 1.35)
+            l_ch = cv2.addWeighted(l_ch, amount, blur1, -(amount - 1.0), 0)
+        else:
+            l_ch = cv2.createCLAHE(clipLimit=1.4, tileGridSize=(8, 8)).apply(l_ch)
+        return cv2.cvtColor(cv2.merge((l_ch, a_ch, b_ch)), cv2.COLOR_LAB2BGR)
+    except Exception:
+        return image
 
 def parse_crop_box(crop_str: str | None) -> tuple[float, float, float, float] | None:
     if crop_str is None or not crop_str.strip():
@@ -4247,7 +6494,7 @@ def _is_fast_ready(text: str, confidence: float, variant_index: int) -> bool:
     if len(tabular_legs) >= 3:
         return True
     if confidence >= 0.72 and re.search(
-        r"\b(?:TRANSFER\s+CERTIFICATE\s+OF\s+TITLE|MEMORANDUM\s+OF\s+ENCUMBRANCES)\b",
+        r"\b(?:TRANSFER\s+CERTIFICATE\s+OF\s+TITLE|ORIGINAL\s+CERTIFICATE\s+OF\s+TITLE|CONDOMINIUM\s+CERTIFICATE\s+OF\s+TITLE|CERTIFICATE\s+OF\s+LAND\s+OWNERSHIP\s+AWARD|FREE\s+PATENT|HOMESTEAD\s+PATENT|EMANCIPATION\s+PATENT|MEMORANDUM\s+OF\s+ENCUMBRANCES)\b",
         text,
         re.IGNORECASE,
     ) and not re.search(r"\b(?:BEARINGS?\s+DISTANCES?|THENCE)\b", text, re.IGNORECASE):
@@ -4268,6 +6515,10 @@ def scan_image_array_with_details(
         raise ValueError("Unsupported image format.")
 
     image = _crop_image(image, crop_box)
+    h_in, w_in = image.shape[:2]
+    if max(h_in, w_in) > 2200:
+        sc_in = 2200.0 / max(h_in, w_in)
+        image = cv2.resize(image, (round(w_in * sc_in), round(h_in * sc_in)), interpolation=cv2.INTER_AREA)
     image = _suppress_red_stamps(image)
     candidates: list[
         tuple[str, float, int, list[tuple[str, float]], list[dict[str, object]]]
@@ -4374,7 +6625,7 @@ def scan_image(
 class ScanHandler(BaseHTTPRequestHandler):
     def setup(self) -> None:
         super().setup()
-        self.connection.settimeout(30)
+        self.connection.settimeout(180)
 
     def _allowed_origin(self) -> str | None:
         origin = self.headers.get("Origin")
@@ -4418,7 +6669,7 @@ class ScanHandler(BaseHTTPRequestHandler):
         self._send_json(status, {"error": message})
 
     def do_OPTIONS(self) -> None:
-        if self.path not in {"/scan", "/correct", "/deep-read", "/export-ge-dxf", "/ge-sheet-geometry"}:
+        if self.path not in {"/scan", "/correct", "/deep-read", "/ai-proofread", "/export-ge-dxf", "/ge-sheet-geometry"}:
             self._send_json(404, {"error": "Not found"})
             return
         origin = self._allowed_origin()
@@ -4431,7 +6682,7 @@ class ScanHandler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
         self.send_header(
             "Access-Control-Allow-Headers",
-            "Content-Type, X-Crop-Box, X-Ollama-Model",
+            "Content-Type, X-Crop-Box, X-Ollama-Model, X-Force-Vision",
         )
         self.send_header("Access-Control-Max-Age", "600")
         if origin is not None:
@@ -4450,7 +6701,7 @@ class ScanHandler(BaseHTTPRequestHandler):
             self._send_json(404, {"error": "Not found"})
 
     def do_POST(self) -> None:
-        if self.path not in {"/scan", "/correct", "/deep-read", "/export-ge-dxf", "/ge-sheet-geometry"}:
+        if self.path not in {"/scan", "/correct", "/deep-read", "/ai-proofread", "/export-ge-dxf", "/ge-sheet-geometry"}:
             self._reject_unread_body(
                 404, "Use POST /scan, /correct, /deep-read, /export-ge-dxf, or /ge-sheet-geometry."
             )
@@ -4461,6 +6712,9 @@ class ScanHandler(BaseHTTPRequestHandler):
 
         if self.path == "/correct":
             self._handle_correction_request()
+            return
+        if self.path == "/ai-proofread":
+            self._handle_ai_proofread_request()
             return
         if self.path == "/deep-read":
             self._handle_deep_read_request()
@@ -4633,8 +6887,10 @@ class ScanHandler(BaseHTTPRequestHandler):
             return
 
         try:
-            raw_text = _deep_read_image(image, model=model)
-            text, issues = summarize_title_with_issues(raw_text)
+            force_vision = True
+            text, raw_text, ocr_lines, issues, verification, encumbrances, owner = _fast_scan_and_verify(
+                image, model, force_vision=force_vision
+            )
         except (RuntimeError, OSError) as exc:
             self.log_error("Deep Read failed: %s", exc)
             self._send_json(502, {"error": str(exc)})
@@ -4642,7 +6898,7 @@ class ScanHandler(BaseHTTPRequestHandler):
         if not text and not raw_text.strip():
             self._send_json(
                 422,
-                {"error": "Vision model returned no plotting text. Try a clearer crop."},
+                {"error": "Scanner returned no plotting text. Try a clearer crop."},
             )
             return
         self._send_json(
@@ -4650,11 +6906,80 @@ class ScanHandler(BaseHTTPRequestHandler):
             {
                 "text": text or raw_text.strip(),
                 "raw_text": raw_text,
+                "lines": ocr_lines,
                 "warnings": issues,
-                "encumbrances": extract_encumbrances(raw_text),
-                "owner": _extract_registered_owner(raw_text),
+                "encumbrances": encumbrances,
+                "owner": owner,
+                "verification": verification,
             },
         )
+
+    def _handle_ai_proofread_request(self) -> None:
+        content_type = self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
+        if content_type != "application/json":
+            self._reject_unread_body(415, "Send application/json with a text field.")
+            return
+        try:
+            length = int(self.headers.get("Content-Length", ""))
+        except ValueError:
+            self._reject_unread_body(411, "A valid Content-Length header is required.")
+            return
+        if length <= 0 or length > MAX_TEXT_BYTES:
+            self._reject_unread_body(400, "Invalid text payload size.")
+            return
+        body = self.rfile.read(length)
+        if len(body) != length:
+            self._send_json(400, {"error": "Incomplete request body."})
+            return
+        try:
+            payload = json.loads(body.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            self._send_json(400, {"error": "Request body must be valid JSON."})
+            return
+        if not isinstance(payload, dict) or not isinstance(payload.get("text"), str):
+            self._send_json(400, {"error": "Request JSON must contain a string text field."})
+            return
+
+        raw_in = payload["text"]
+        req_model = str(payload.get("model") or self.headers.get("X-Ollama-Model") or "").strip()
+        try:
+            in_legs, in_area = _extract_legs_from_any_text(raw_in)
+            in_q = _evaluate_traverse_quality(in_legs, in_area)
+            locked_legs = in_legs if in_q.get("verified") else None
+
+            polished = _ai_proofread_title_text(raw_in, locked_legs, model=req_model)
+            out_legs, out_area = _extract_legs_from_any_text(polished)
+            area_val = out_area or in_area
+            if out_legs:
+                out_legs = _repair_single_leg_universal(out_legs, area_val)
+                out_legs = _repair_two_leg_ocr_digits(out_legs, area_val)
+            out_q = _evaluate_traverse_quality(out_legs, area_val)
+
+            if in_legs and float(in_q["score"]) > float(out_q["score"]) + 2.0:
+                best_legs = in_legs
+                best_q = in_q
+            else:
+                best_legs = out_legs
+                best_q = out_q
+
+            final_text = _format_canonical_title_text(
+                polished,
+                best_legs if len(best_legs) >= 3 else None,
+            ) or polished
+            issues = _traverse_integrity_issues(best_legs)
+            self._send_json(
+                200,
+                {
+                    "text": final_text,
+                    "warnings": issues,
+                    "encumbrances": extract_encumbrances(final_text),
+                    "owner": _extract_registered_owner(final_text),
+                    "verification": {**best_q, "engine": "ai-proofread", "issues": issues},
+                },
+            )
+        except Exception as exc:
+            self.log_error("AI proofread failed: %s", exc)
+            self._send_json(502, {"error": str(exc)})
 
     def _handle_correction_request(self) -> None:
         content_type = self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
@@ -4687,14 +7012,20 @@ class ScanHandler(BaseHTTPRequestHandler):
             self._send_json(400, {"error": "Request JSON must contain a string text field."})
             return
 
-        text, warnings = summarize_title_with_issues(payload["text"])
+        raw_payload_text = payload["text"]
+        _, warnings = summarize_title_with_issues(raw_payload_text)
+        corr_legs, corr_area = _extract_legs_from_any_text(raw_payload_text)
+        if corr_legs:
+            corr_legs = _repair_single_leg_universal(corr_legs, corr_area)
+            corr_legs = _repair_two_leg_ocr_digits(corr_legs, corr_area)
+        canonical = _format_canonical_title_text(raw_payload_text, corr_legs if len(corr_legs) >= 3 else None)
         self._send_json(
             200,
             {
-                "text": text or payload["text"].strip(),
+                "text": canonical or raw_payload_text.strip(),
                 "warnings": warnings,
-                "encumbrances": extract_encumbrances(payload["text"]),
-                "owner": _extract_registered_owner(payload["text"]),
+                "encumbrances": extract_encumbrances(raw_payload_text),
+                "owner": _extract_registered_owner(raw_payload_text),
             },
         )
 

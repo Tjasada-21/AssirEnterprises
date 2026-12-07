@@ -698,7 +698,7 @@
         <div class="upload-zone">
           <label class="field-label" for="fileInput">Choose title files</label>
           <input type="file" id="fileInput" accept="image/*,.pdf,application/pdf" multiple />
-          <span class="helper">Images and PDF pages use local Deep Read with the vision model.</span>
+          <span class="helper">Images and PDF pages are scanned automatically with local Vision AI + OCR verification.</span>
         </div>
        
       </div>  
@@ -730,7 +730,10 @@
       </div>
       <div class="editor-toolbar">
         <span class="helper">Scanned text appears here. You can also paste a description directly.</span>
-        <button type="button" class="secondary" onclick="applySmartCleanupToTextarea()">Smart-Heal OCR Typos</button>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" class="secondary" id="aiProofreadButton" onclick="aiProofreadTextarea()">AI Proofread &amp; Fix</button>
+          <button type="button" class="secondary" onclick="applySmartCleanupToTextarea()">Smart-Heal OCR Typos</button>
+        </div>
       </div>
       <div class="lot-picker-row" id="lotPickerRow">
         <label class="field-label" for="lotPicker">Detected lots / pages</label>
@@ -740,7 +743,7 @@
 </textarea>
       <div class="editor-options">
         <label><input type="checkbox" id="autoFixClosure" checked onchange="processTitle(false)" /> Auto-fix closure errors</label>
-        <label><input type="checkbox" id="allowClosureOverride" checked onchange="processTitle(false)" /> Generate even if closure needs review</label>
+        <label><input type="checkbox" id="allowClosureOverride" onchange="processTitle(false)" /> Force plot even if verification fails (unsafe)</label>
         <span class="helper">Closure adjustments and source discrepancies are shown in the review below.</span>
       </div>
     </section>
@@ -898,6 +901,7 @@
       <div id="taxDeclarationWarning" class="tax-warning" role="alert" hidden>
         Non-Plottable Tax Declaration — No Technical Description Found
       </div>
+      <div id="plotBlockedBanner" class="tax-warning" role="alert" hidden style="white-space: pre-wrap;"></div>
       <h3>Boundary legs &amp; adjoining lot mapping</h3>
       <div class="table-scroll">
         <table class="leg-map-table">
@@ -926,7 +930,7 @@
         <div class="table-scroll">
           <table class="leg-map-table">
             <thead>
-              <tr><th>Entry No.</th><th>Status</th><th>Entry</th><th>Technical description</th></tr>
+              <tr><th>Entry No.</th><th>Date</th><th>Kind</th><th>Status</th><th>Entry</th><th>Technical description</th></tr>
             </thead>
             <tbody id="encumbranceBody"></tbody>
           </table>
@@ -1208,7 +1212,8 @@
         .replace(/__([\s\S]*?)__/g, "$1")
         .replace(/(^|[ \t([{])\*[ \t]*([^*\r\n]*?\S)[ \t]*\*(?=$|[ \t)\]},.;:!?])/gm, "$1$2");
       t = t.replace(/---\s*(?:Page|File)\s+\d+[^-]*---/gi, "\n");
-      t = t.replace(/\b((?:PCS|PSD|BSD|CSD|CAD|PLS|PSU|FLS))\s*-\s*\r?\n\s*(?=[A-Z]?\d)/gi, "$1-");
+      t = t.replace(/\b((?:PCS|PSD|BSD|CSD|CCS|CAD|PLS|PSU|FLS|SWO|GSS|MSI|MSA|FPA|IGPSI|AP|AS|RS|SP|CN|VS|BS|CS|TS|NR|IL|SI))\s*-\s*\r?\n\s*(?=[A-Z]?\d)/gi, "$1-");
+      t = t.replace(/(\b(?:PCS|PSD|BSD|CSD|CCS|CAD|PLS|PSU|FLS|SWO|GSS|MSI)-[A-Z0-9-]*)[ \t]*\r?\n[ \t]*(?!\d{1,3}(?:\s*[-–—]\s*\d{1,3})+\s*(?:\||NE|NW|SE|SW|N|S|E|W|NORTH|SOUTH|EAST|WEST|NORTHEAST|NORTHWEST|SOUTHEAST|SOUTHWEST|[NS]\.?\s*\d)\b)([0-9][A-Z0-9-]*)(?=\s*[,;.\r\n]|$)/gi, "$1$2");
       t = t.replace(/[`´‘’′]/g, "'");
       t = t.replace(/(\bto\s+the\s+point\s+of)\s*\r?\n\s*(beginning\b)/gi, "$1 $2");
       t = t.replace(/(\bcontaining\s+an\s+area\s+of)\s*\r?\n\s*/gi, "$1 ");
@@ -1235,7 +1240,7 @@
            .replace(/[\u2018\u2019']/g, "' ")
            .replace(/[\u201c\u201d"]/g, '" ');
 
-      t = t.replace(/\b(?:th[eoc]nce|tlhence|tlience|thencc|theuce|thenee|thance|therealter|thenoe|therence|theence|tnence)\b/gi, "thence");
+      t = t.replace(/\b(?:th[eoc]nce|tlhence|tlience|thencc|theuce|thenee|thance|therealter|thenoe|therence|theence|tnence|thoxco|thoxc|thonco|thonce)\b/gi, "thence");
       t = t.replace(/\bthe\s+N(?=\s+(?:due\s+)?(?:[NS]\.?\s*\d|NORTH|SOUTH|EAST|WEST))/gi, "thence");
       t = t.replace(/\b(?:thereon|thereto|therein)\b(?=\s+(?:due\s+)?(?:N|S|NORTH|SOUTH|EAST|WEST)\b)/gi, "thence");
       t = t.replace(/\b(?:Read|R0ad|Roacl)\s+(?=(?:Lot|Let|L0t|1ot)\b|\d)/gi, (match) => preserveWordCase(match.trim(), "Road") + " ");
@@ -1253,7 +1258,7 @@
       t = t.replace(/\bpoin[t1l]\s+([0-9]{1,2})\b/gi, "point $1");
       t = t.replace(/\bbeg[il1]nn[il1]ng\b/gi, "beginning");
 
-      t = t.replace(/\b(?:deq|de9|cleg|dcg)\.?/gi, "deg.");
+      t = t.replace(/\b(?:deq|de9|cleg|dcg|doc|dor|dog|dot)\.?/gi, "deg.");
       t = t.replace(/\(?\s*continued\s+(?:on\s+next\s+page|from\s+page\s+\d+)\s*\)?/gi, " ");
       t = t.replace(
         /(^|\s)(NORTH|SOUTH|N|S)[\s.,:;]*([0-9OIl]{1,2}(?:\.[0-9OIl]+)?)\s*(?:degrees?|deg\.?|d(?:eg)?\.?|o(?=\s|[0-9OIl])|[-:])\s*(?:([0-9OIl]{1,2})\s*(?:minutes?|mins?|min\.?|['′]|[-:])?\s*)?(?:([0-9OIl]{1,2}(?:\.[0-9OIl]+)?)\s*(?:seconds?|secs?|sec\.?|["″])?\s*)?(EAST|WEST|E|W)\.?(?![A-Z])/gi,
@@ -1294,7 +1299,7 @@
 
     function convertTabularEtitles(raw) {
       let source = String(raw || "")
-        .replace(/\b((?:PCS|PSD|BSD|CSD|CAD|PLS|PSU|FLS))\s*-\s*\r?\n\s*(?=[A-Z]?\d)/gi, "$1-")
+        .replace(/\b((?:PCS|PSD|BSD|CSD|CCS|CAD|PLS|PSU|FLS|SWO|GSS|MSI|MSA|FPA|IGPSI|AP|AS|RS|SP|CN|VS|BS|CS|TS|NR|IL|SI))\s*-\s*\r?\n\s*(?=[A-Z]?\d)/gi, "$1-")
         .replace(/[`´‘’′]/g, "'");
       const mother = source.split(/MEMORANDUM\s+OF\s+ENCUMBRANCES/i)[0];
 
@@ -1305,7 +1310,7 @@
         if (line.endsWith("|")) line = line.slice(0, -1).trim();
         return line;
       };
-      const rowIdPattern = /^(?:(?:LINE|CORNER|COR\.?|PT\.?)\s*)?(\d{1,3})\s*(?:[-–—]|to|\|)\s*(\d{1,3})\s*\|?\s*(.*)$/i;
+      const rowIdPattern = /^(?:(?:LINE|CORNER|COR\.?|PT\.?)\s*)?(\d{1,3})\s*(?:[-–—]|to|\|)\s*(\d{1,3})(?=\s|\||$)\s*\|?\s*(.*)$/i;
       const splitInlineTableRows = (block) =>
         String(block || "")
           .replace(/[ \t]+(?=\bTO\s+(?:CORNER|COR\.?|PT\.?)\s*1\b)/gi, "\n")
@@ -1320,7 +1325,7 @@
           if (!line || /^(?:(?:LINES?|CORNERS?|COURSES?|FROM)\s*\|?\s*(?:TO\s*\|?\s*)?(?:BEARINGS?|DIRECTIONS?)|TO\s+(?:CORNER|COR\.?|PT\.?)\s*\d+|(?:TIE|BLLM|BBM|BEM|MBM|T\.P\.)[^|]*\|?\s*1\b)/i.test(line)) {
             continue;
           }
-          if (/^(?:(?:LINES?|CORNERS?|COR\.?|PT\.?)\s*)?\d{1,3}(?:\s*(?:[-–—]|to|\|)\s*\d{1,3})+/i.test(line)) rows.push(line);
+          if (/^(?:(?:LINES?|CORNERS?|COR\.?|PT\.?)\s*)?\d{1,3}(?:\s*(?:[-–—]|to|\|)\s*\d{1,3})+(?=\s|\||$)/i.test(line)) rows.push(line);
           else if (rows.length) rows[rows.length - 1] += " " + line;
         }
         return rows;
@@ -1400,7 +1405,7 @@
         return match ? match[1].trim() : "";
       };
       const lot = firstMatch(/\bLOT\s+(?:NO\.?\s*[:=]\s*(?:LOT\s+)?)?(?!NO\b)([A-Z0-9][A-Z0-9-]*(?:\s*,\s*(?:Block|Blk\.?)\s+[A-Z0-9-]+)?)/i);
-      const plan = firstMatch(/\b(?:PLAN\s*(?:NO\.?)?\s*[:=]\s*)?((?:(?:\(LRA\)|LRA)\s*)?(?:PCS|PSD|BSD|CSD|CAD|PLS|PSU|FLS)\s*-\s*[A-Z]?\d+(?:\s*-\s*[A-Z0-9]+)*)/i)
+      const plan = firstMatch(/\b(?:PLAN\s*(?:NO\.?)?\s*[:=]\s*)?((?:(?:\(LRA\)|LRA|\(LRC\)|LRC)\s*)?(?:PCS|PSD|BSD|CSD|CCS|CAD|PLS|PSU|FLS|SWO|GSS|MSI|MSA|FPA|IGPSI|AP|AS|RS|SP|CN|VS|BS|CS|TS|NR|IL|SI)\s*-\s*[A-Z]?\d+(?:\s*-\s*[A-Z0-9]+)*)/i)
         .replace(/\s*-\s*/g, "-")
         .replace(/\s+/g, " ");
       const location = firstMatch(
@@ -1421,8 +1426,8 @@
       const boundariesMatch = mother.match(
         /\bBOUNDARIES\s*:\s*([\s\S]*?)(?=\bTIE\s+POINT\s*:|\b(?:LINES?|CORNERS?|FROM\s*\|?\s*TO)\s*\|?\s*BEARINGS?\b|\bAREA\s*[:=]|$)/i
       );
-      const boundaryRowPattern = /^(?:(?:LINES?|CORNERS?|COR\.?|PT\.?)\s*)?(\d{1,3}(?:\s*(?:[-–—]|to)\s*\d{1,3})+)\s*\|?\s*(.*)$/i;
-      const dirTokenSrc = "(?:NORTH\\s*[- ]?\\s*WEST|NORTH\\s*[- ]?\\s*EAST|SOUTH\\s*[- ]?\\s*WEST|SOUTH\\s*[- ]?\\s*EAST|NORTHWEST|NORTHEAST|SOUTHWEST|SOUTHEAST|NORTH|SOUTH|EAST|WEST|NW|NE|SW|SE|N|S|E|W)";
+      const boundaryRowPattern = /^(?:(?:LINES?|CORNERS?|COR\.?|PT\.?)\s*)?(\d{1,3}(?:\s*(?:[-–—]|to)\s*\d{1,3})+)(?=\s|\||$)\s*\|?\s*(.*)$/i;
+      const dirTokenSrc = "(?:NORTH\\s*[- ]?\\s*WEST|NORTH\\s*[- ]?\\s*EAST|SOUTH\\s*[- ]?\\s*WEST|SOUTH\\s*[- ]?\\s*EAST|NORTHWEST|NORTHEAST|SOUTHWEST|SOUTHEAST|NORTH|SOUTH|EAST|WEST|N\\.?W\\.?|N\\.?E\\.?|S\\.?W\\.?|S\\.?E\\.?|N|S|E|W)";
       const dirPrefixPattern = new RegExp(`^(${dirTokenSrc}\\.?(?:\\s*(?:,|&|\\/|AND)\\s*${dirTokenSrc}\\.?)*)\\s+(.+)$`, "i");
       const firstDirPattern = new RegExp(dirTokenSrc, "i");
       if (boundariesMatch) {
@@ -1446,7 +1451,7 @@
           const compass = {
             NORTHWEST: "NW", NORTHEAST: "NE", SOUTHWEST: "SW", SOUTHEAST: "SE",
             NORTH: "N", SOUTH: "S", EAST: "E", WEST: "W"
-          }[firstDirMatch[0].toUpperCase().replace(/[\s-]+/g, "")] || firstDirMatch[0].toUpperCase();
+          }[firstDirMatch[0].toUpperCase().replace(/[\s.-]+/g, "")] || firstDirMatch[0].toUpperCase();
           adjoining = adjoining.replace(/\s+/g, " ").replace(/^[,;.\s]+|[,;.\s]+$/g, "");
           if (adjoining) {
             const prefix = boundaryLines.length ? "on the" : "Bounded on the";
@@ -1492,6 +1497,52 @@
       return sections.join("\n");
     }
 
+    const AI_PROOFREAD_API_URL = "http://127.0.0.1:8765/ai-proofread";
+
+    async function aiProofreadTextarea() {
+      const ta = document.getElementById("titleText");
+      const statusEl = document.getElementById("ocrStatus");
+      const raw = (ta.value || "").trim();
+      if (!raw) {
+        statusEl.textContent = "Paste or scan a title first before running AI Proofread & Fix.";
+        return;
+      }
+      const btn = document.getElementById("aiProofreadButton");
+      if (btn) btn.disabled = true;
+      statusEl.textContent = "AI is proofreading OCR typos and verifying technical details...";
+      try {
+        const response = await fetch(AI_PROOFREAD_API_URL, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Ollama-Model": (document.getElementById("ollamaModel")?.value) || DEFAULT_VISION_MODEL
+          },
+          body: JSON.stringify({ text: raw })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || data.error) {
+          throw new Error(data.error || `HTTP ${response.status}`);
+        }
+        if (typeof data.text === "string" && data.text.trim()) {
+          ta.value = data.text.trim();
+          scanSourceRawText = data.text.trim();
+          scanIntegrityWarnings = Array.isArray(data.warnings) ? data.warnings : [];
+          if (data.owner) scanDetectedOwner = data.owner;
+          if (Array.isArray(data.encumbrances)) renderEncumbrances(data.encumbrances);
+          refreshLotPicker(ta.value);
+          processTitle(true);
+          const v = data.verification || {};
+          statusEl.textContent = v.verified
+            ? `AI Proofread & Fix complete — traverse verified (${v.leg_count} legs, closure ${Number(v.closure_error || 0).toFixed(3)} m).`
+            : "AI Proofread & Fix complete. Review any highlighted legs in Step 04.";
+        }
+      } catch (error) {
+        statusEl.textContent = "AI Proofread failed: " + error.message;
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
     function applySmartCleanupToTextarea() {
       const ta = document.getElementById("titleText");
       ta.value = healOcrTitleText(ta.value);
@@ -1506,7 +1557,7 @@
     const GE_SHEET_GEOMETRY_API_URL = "http://127.0.0.1:8765/ge-sheet-geometry";
     let geTemplateRequestSeq = 0;
     let geTemplateGeometryCache = { key: "", geometry: null };
-    const DEFAULT_VISION_MODEL = "qwen2.5vl:3b";
+    const DEFAULT_VISION_MODEL = "auto";
     const LOCAL_SCANNER_START_HINT =
       "Run py -3.11 scan_title.py --serve from the project folder (port 8765).";
 
@@ -1518,9 +1569,10 @@
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const data = await response.json();
         status.classList.toggle("connected", Boolean(data.connected));
+        const activeLabel = data.active_model ? ` (${data.active_model})` : "";
         status.textContent = data.connected
-          ? "Ollama Vision connected"
-          : "Ollama Vision offline";
+          ? "Ollama AI ready" + activeLabel
+          : "Ollama AI offline";
       } catch (error) {
         status.classList.remove("connected");
         status.textContent = "Ollama Vision offline";
@@ -1765,15 +1817,16 @@
     async function ensureSupportedImageBlob(blob) {
       const supportedTypes = ["image/jpeg", "image/png", "image/webp"];
       const maxImageBytes = 20 * 1024 * 1024;
-      if (
-        supportedTypes.includes((blob.type || "").toLowerCase()) &&
-        blob.size <= maxImageBytes
-      ) return blob;
-
       const bitmap = await createImageBitmap(blob);
       try {
+        const maxDim = Math.max(bitmap.width, bitmap.height);
+        if (
+          supportedTypes.includes((blob.type || "").toLowerCase()) &&
+          blob.size <= maxImageBytes &&
+          maxDim <= 2000
+        ) return blob;
         const canvas = document.createElement("canvas");
-        const scale = Math.min(1, 2600 / Math.max(bitmap.width, bitmap.height));
+        const scale = Math.min(1, 2000 / maxDim);
         canvas.width = Math.max(1, Math.round(bitmap.width * scale));
         canvas.height = Math.max(1, Math.round(bitmap.height * scale));
         const context = canvas.getContext("2d");
@@ -1902,13 +1955,25 @@
         throw new Error("The local vision model returned no plotting text. Try a clearer crop.");
       }
       return {
+        uploadedBlob: imageBlob,
         text: data.text.trim(),
         rawText: typeof data.raw_text === "string" ? data.raw_text : data.text.trim(),
+        lines: Array.isArray(data.lines)
+          ? data.lines.filter((line) =>
+              line &&
+              typeof line.text === "string" &&
+              typeof line.confidence === "number" &&
+              Array.isArray(line.box) &&
+              line.box.length === 4 &&
+              line.box.every((value) => Number.isFinite(value))
+            )
+          : [],
         warnings: Array.isArray(data.warnings)
           ? data.warnings.filter((warning) => typeof warning === "string")
           : [],
         encumbrances: Array.isArray(data.encumbrances) ? data.encumbrances : [],
-        owner: typeof data.owner === "string" ? data.owner : ""
+        owner: typeof data.owner === "string" ? data.owner : "",
+        verification: data.verification || null
       };
     }
 
@@ -1939,6 +2004,41 @@
         .trim();
     }
 
+    function shouldCrossCheckWithOcr(result) {
+      if (!result) return true;
+      const raw = String(result.rawText || result.text || "");
+      if (raw.trim().length < 40) return true;
+      const hasMemo = /\bMEMORANDUM\s+OF\s+ENCUMBRANCES\b/i.test(raw);
+      if (hasMemo && !/\b(?:ENTRY|INSCRIPTION)\s+(?:NO\.?)?\s*[:#]?\s*[A-Z0-9-]+\b/i.test(raw)) {
+        return true;
+      }
+      const expectsTraverse = /\b(?:BEARINGS?|DISTANCES?|THENCE|BEGINNING\s+AT|TO\s+CORNER\s+1)\b/i.test(raw);
+      if (!expectsTraverse) return false;
+      const parsed = parseLandTitle(result.text || raw);
+      if (parsed.legs.length < 3) return true;
+      const perim = parsed.legs.reduce((sum, leg) => sum + leg.dist, 0);
+      const err = computeTraverseDelta(parsed.legs).err;
+      return err > Math.max(1.5, perim * 0.03);
+    }
+
+    function pickBetterScanResult(visionRes, ocrRes) {
+      if (!visionRes) return ocrRes;
+      if (!ocrRes) return visionRes;
+      const vLegs = parseLandTitle(visionRes.text || visionRes.rawText || "").legs;
+      const oLegs = parseLandTitle(ocrRes.text || ocrRes.rawText || "").legs;
+      if (oLegs.length >= 3 && vLegs.length < 3) return ocrRes;
+      if (vLegs.length >= 3 && oLegs.length >= 3) {
+        const vErr = computeTraverseDelta(vLegs).err;
+        const oErr = computeTraverseDelta(oLegs).err;
+        if (oLegs.length > vLegs.length && oErr <= vErr + 0.5) return ocrRes;
+        if (oErr + 0.25 < vErr * 0.5) return ocrRes;
+      }
+      const vEntries = (visionRes.encumbrances || []).length;
+      const oEntries = (ocrRes.encumbrances || []).length;
+      if (oEntries > vEntries && vLegs.length === 0 && oLegs.length === 0) return ocrRes;
+      return (!visionRes.text && ocrRes.text) ? ocrRes : visionRes;
+    }
+
     function mergeDeepReadText(previous, incoming, append) {
       return deduplicateScanText(append && previous
         ? previous + "\n" + incoming
@@ -1950,8 +2050,17 @@
       const pages = [];
       let scannedFileCount = 0;
       let deepReadPageCount = 0;
+      const scannedCropSources = [];
       const addPageResult = (result, fileIndex, pageIndex) => {
-        const text = result.rawText || result.text;
+        if (result.uploadedBlob && Array.isArray(result.lines) && result.lines.length) {
+          scannedCropSources.push({ blob: result.uploadedBlob, lines: result.lines });
+        }
+        const v = result.verification;
+        const useVerifiedSummary = Boolean(result.text) && (
+          (v && (String(v.engine || "").startsWith("fused") || v.verified)) ||
+          parseLandTitle(result.text).legs.length > parseLandTitle(result.rawText || "").legs.length
+        );
+        const text = useVerifiedSummary ? result.text : (result.rawText || result.text);
         const pageNumberMatch = text.match(/\bPage\s+No\.?\s*:\s*(\d+)\b/i);
         const hasMemo = /MEMORANDUM\s+OF\s+ENCUMBRANCES/i.test(text);
         const hasMetadata = /\bLOT\s+NO\s*:/i.test(text) && /\bPLAN\s+NO\s*:/i.test(text);
@@ -1962,6 +2071,7 @@
           warnings: result.warnings,
           encumbrances: result.encumbrances,
           owner: result.owner || "",
+          verification: result.verification || null,
           pageNumber: pageNumberMatch ? Number(pageNumberMatch[1]) : null,
           category: hasMemo ? 2 : hasMetadata && !hasTechnical ? 0 : hasTechnical ? 1 : 1,
           fileIndex,
@@ -1979,7 +2089,7 @@
           for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
             statusEl.textContent = "Scanning " + file.name + " (page " + pageNumber + "/" + pdf.numPages + ")...";
             const page = await pdf.getPage(pageNumber);
-            const viewport = page.getViewport({ scale: 2.2 });
+            const viewport = page.getViewport({ scale: 1.8 });
             const canvas = document.createElement("canvas");
             canvas.width = viewport.width;
             canvas.height = viewport.height;
@@ -1994,26 +2104,23 @@
             } catch (err) {
               pageDeepErr = err;
             }
-            const pageDeepText = pageResult ? (pageResult.rawText || pageResult.text || "") : "";
-            const pageDeepLegs = pageResult ? parseLandTitle(pageResult.text || pageResult.rawText || "").legs.length : 0;
-            const pageExpectsTraverse = /\b(?:BEARINGS?|DISTANCES?|THENCE|BEGINNING\s+AT|TO\s+CORNER\s+1)\b/i.test(pageDeepText);
-            if (!pageResult || pageDeepText.trim().length < 40 || (pageExpectsTraverse && pageDeepLegs < 3)) {
+            if (!pageResult || (!pageResult.verification && shouldCrossCheckWithOcr(pageResult))) {
               try {
                 const ocrRes = await scanBlobViaPython(pageBlob);
                 const ocrText = (ocrRes.rawText || "").trim();
-                const ocrLegs = ocrText ? parseLandTitle(ocrText).legs.length : 0;
-                if (!pageResult || ocrLegs > pageDeepLegs || (!pageResult.text && ocrText)) {
+                if (ocrText) {
                   let corrected = { text: ocrText, warnings: ocrRes.warnings || [], encumbrances: [], owner: "" };
                   try {
-                    if (ocrText) corrected = await correctTitleTextViaPython(ocrText);
+                    corrected = await correctTitleTextViaPython(ocrText);
                   } catch (_corrErr) {}
-                  pageResult = {
+                  const ocrCandidate = {
                     text: corrected.text || ocrText,
                     rawText: ocrText,
                     warnings: [...(ocrRes.warnings || []), ...(corrected.warnings || [])],
                     encumbrances: corrected.encumbrances || [],
                     owner: corrected.owner || extractRegisteredOwner(ocrText)
                   };
+                  pageResult = pickBetterScanResult(pageResult, ocrCandidate);
                 }
               } catch (ocrErr) {
                 if (!pageResult) throw (pageDeepErr || ocrErr);
@@ -2027,7 +2134,7 @@
         } else {
           const blob = await openCropperForImage(file, statusEl);
           if (!blob) continue;
-          statusEl.textContent = "Deep-reading " + file.name + " with local vision...";
+          statusEl.textContent = "Deep-reading " + file.name + " with Local OCR workflow...";
           let result = null;
           let deepErr = null;
           try {
@@ -2035,30 +2142,26 @@
           } catch (err) {
             deepErr = err;
           }
-          const deepText = result ? (result.rawText || result.text || "") : "";
-          const deepLegs = result ? parseLandTitle(result.text || result.rawText || "").legs.length : 0;
-          const expectsTraverse = /\b(?:BEARINGS?|DISTANCES?|THENCE|BEGINNING\s+AT|TO\s+CORNER\s+1)\b/i.test(deepText);
-          const needsOcrFallback = !result || deepText.trim().length < 40 || (expectsTraverse && deepLegs < 3);
-          if (needsOcrFallback) {
+          if (!result || (!result.verification && shouldCrossCheckWithOcr(result))) {
             statusEl.textContent = deepErr
               ? "Vision model unavailable; using local RapidOCR for " + file.name + "..."
               : "Cross-checking " + file.name + " with local RapidOCR...";
             try {
               const ocrRes = await scanBlobViaPython(blob);
               const ocrText = (ocrRes.rawText || "").trim();
-              const ocrLegs = ocrText ? parseLandTitle(ocrText).legs.length : 0;
-              if (!result || ocrLegs > deepLegs || (!result.text && ocrText)) {
+              if (ocrText) {
                 let corrected = { text: ocrText, warnings: ocrRes.warnings || [], encumbrances: [], owner: "" };
                 try {
-                  if (ocrText) corrected = await correctTitleTextViaPython(ocrText);
+                  corrected = await correctTitleTextViaPython(ocrText);
                 } catch (_corrErr) {}
-                result = {
+                const ocrCandidate = {
                   text: corrected.text || ocrText,
                   rawText: ocrText,
                   warnings: [...(ocrRes.warnings || []), ...(corrected.warnings || [])],
                   encumbrances: corrected.encumbrances || [],
                   owner: corrected.owner || extractRegisteredOwner(ocrText)
                 };
+                result = pickBetterScanResult(result, ocrCandidate);
               }
             } catch (ocrErr) {
               if (!result) throw (deepErr || ocrErr);
@@ -2089,7 +2192,13 @@
       if (pages.length > 1 && newRawText) {
         statusEl.textContent = "Stitching and validating " + pages.length + " scanned pages...";
         const corrected = await correctTitleTextViaPython(newRawText);
-        combined = newRawText || corrected.text;
+        const rawLegs = parseLandTitle(newRawText).legs;
+        const corrLegs = parseLandTitle(corrected.text || "").legs;
+        const corrValid = Boolean(corrected.text) && (corrLegs.length >= rawLegs.length || rawLegs.length < 3);
+        combined = corrValid ? corrected.text : (newRawText || corrected.text);
+        if (detectedOwner && !extractRegisteredOwner(combined)) {
+          combined = "Owner: " + detectedOwner + "\n" + combined;
+        }
         scanIntegrityWarnings.push(...corrected.warnings);
         scannedEncumbrances = corrected.encumbrances;
         if (!detectedOwner && corrected.owner) detectedOwner = corrected.owner;
@@ -2108,13 +2217,11 @@
         }
       }
       renderEncumbrances(scannedEncumbrances);
-      sourceScanImages = [];
+      sourceScanImages = scannedCropSources;
       const textarea = document.getElementById("titleText");
       const previousText = textarea.value.trim();
       if (combined) {
-        textarea.value = healOcrTitleText(
-          mergeDeepReadText(previousText, combined, appendDeepRead)
-        );
+        textarea.value = mergeDeepReadText(previousText, combined, appendDeepRead);
         document.getElementById("appendDeepRead").checked = false;
       } else {
         textarea.value = combined;
@@ -2126,11 +2233,15 @@
         statusEl.textContent = "No text detected. Try a sharper, upright crop of the technical description.";
       } else {
         const parsed = parseLandTitle(textarea.value);
-        statusEl.textContent = parsed.legs.length < 3
-          ? "Deep Read " + deepReadPageCount + " page(s) across " + scannedFileCount +
-            " file(s); fewer than 3 boundary legs were parsed. Review the text and warnings."
-          : "Deep Read completed for " + deepReadPageCount +
-            " page(s) with the local vision model. Review the extracted bearings and distances.";
+        const totalMs = pages.reduce((sum, p) => sum + Number((p.verification && p.verification.elapsed_ms) || 0), 0);
+        const engines = [...new Set(pages.map((p) => p.verification && p.verification.engine).filter(Boolean))].join(", ");
+        const visionErrNote = pages.map((p) => p.verification && p.verification.vision_error).find(Boolean) || "";
+        const timingNote = totalMs ? ` in ${(totalMs / 1000).toFixed(1)}s` + (engines ? ` (${engines})` : "") : "";
+        statusEl.textContent = (parsed.legs.length < 3
+          ? "Scanned " + deepReadPageCount + " page(s)" + timingNote +
+            "; fewer than 3 boundary legs were parsed. Review the text and warnings."
+          : "Scanned " + deepReadPageCount + " page(s)" + timingNote +
+            ". Review the extracted bearings and distances.") + (visionErrNote ? " | " + visionErrNote : "");
       }
     }
 
@@ -2421,11 +2532,11 @@
       const originalText = healOcrTitleText(raw).replace(/\s+/g, " ");
       const text = healOcrTitleText(tabular || raw).replace(/\s+/g, " ");
 
-      const tctPattern = /\b(?:TCT|OCT|TRANSFER CERTIFICATE OF TITLE|ORIGINAL CERTIFICATE OF TITLE)\s*(?:NO\.?|#)?\s*[:#]?\s*([A-Z0-9-]+)/i;
+      const tctPattern = /\b(?:TCT|OCT|CCT|CLOA|EP|KOT|KPT|TRANSFER\s+CERTIFICATE\s+OF\s+TITLE|ORIGINAL\s+CERTIFICATE\s+OF\s+TITLE|CONDOMINIUM\s+CERTIFICATE\s+OF\s+TITLE|CERTIFICATE\s+OF\s+LAND\s+OWNERSHIP\s+AWARD|EMANCIPATION\s+PATENT|(?:RESIDENTIAL\s+|AGRICULTURAL\s+|SPECIAL\s+|MISCELLANEOUS\s+)?(?:FREE|HOMESTEAD|SALES)\s+PATENT|KATIBAYAN\s+NG\s+(?:ORIHINAL\s+NA|PAGLILIPAT\s+NG)\s+TITULO|PATENT)\s*(?:NO\.?|BLG\.?|#)?\s*[:#]?\s*([A-Z0-9][A-Z0-9-]{2,})/i;
       const tctMatch = text.match(tctPattern) || originalText.match(tctPattern);
 
       const headerMatch = text.match(
-        /(?:^|[|;]\s*)Lot\s+([A-Z0-9]+(?:\s*-\s*[A-Z0-9]+)*(?:\s*,\s*(?:Block|Blk\.?)\s*[A-Z0-9-]+)?)\s*\|\s*(?:Plan\s+)?((?:(?:\(LRA\)|LRA)\s*)?(?:PCS|PSD|BSD|CSD|CAD|PLS|PSU|FLS)[-\s]?[A-Z]?\d{1,10}(?:[-\s]?[A-Z0-9]{1,8})*)\s*\|\s*(?:Location:\s*)?([^|;]+)/i
+        /(?:^|[|;]\s*)Lot\s+([A-Z0-9]+(?:\s*-\s*[A-Z0-9]+)*(?:\s*,\s*(?:Block|Blk\.?)\s*[A-Z0-9-]+)?)\s*\|\s*(?:Plan\s+)?((?:(?:\(LRA\)|LRA|\(LRC\)|LRC)\s*)?(?:PCS|PSD|BSD|CSD|CCS|CAD|PLS|PSU|FLS|SWO|GSS|MSI|MSA|FPA|IGPSI|AP|AS|RS|SP|CN|VS|BS|CS|TS|NR|IL|SI)[-\s]?[A-Z]?\d{1,10}(?:[-\s]?[A-Z0-9]{1,8})*)\s*\|\s*(?:Location:\s*)?([^|;]+)/i
       );
 
       const isAdjoiningReference = (index) =>
@@ -2454,13 +2565,15 @@
           : (fallbackLotMatch ? fallbackLotMatch[0].trim() : "");
 
       const planMatch = firstSubjectMatch(
-        /\b((?:(?:\(LRA\)|LRA)\s*)?(?:PCS|PSD|BSD|CSD|CAD|PLS|PSU|FLS)[-\s]?[A-Z]?\d{1,10}(?:[-\s]?[A-Z0-9]{1,8})*)(?![A-Z0-9])/i
+        /\b((?:(?:\(LRA\)|LRA|\(LRC\)|LRC)\s*)?(?:PCS|PSD|BSD|CSD|CCS|CAD|PLS|PSU|FLS|SWO|GSS|MSI|MSA|FPA|IGPSI|AP|AS|RS|SP|CN|VS|BS|CS|TS|NR|IL|SI)[-\s]?[A-Z]?\d{1,10}(?:[-\s]?[A-Z0-9]{1,8})*)(?![A-Z0-9])/i
       );
 
       let areaVal = "";
-      const areaNumMatch = text.match(/\b(?:AREA\s*[:=]?\s*(?:[A-Z\s-]+\(\s*)?|containing\s+an\s+area\s+of\s+(?:[A-Z\s-]+\(\s*)?)(\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?)\s*(?:\)\s*)?(SQ\.?\s*(?:MET(?:ER|RE)S?|MTS?\.?|M\.?)|SQUARE\s+MET(?:ER|RE)S?|SQM)(?=\s|[.,;]|$)/i);
+      let areaIsHectares = false;
+      const areaNumMatch = text.match(/\b(?:AREA\s*[:=]?\s*(?:[A-Z\s,-]+\(\s*)?|containing\s+an\s+area\s+of\s+(?:[A-Z\s,-]+\(\s*)?)(\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?)\s*(?:\)\s*)?(SQ\.?\s*(?:MET(?:ER|RE)S?|MTS?\.?|M\.?)|SQUARE\s+MET(?:ER|RE)S?|SQM|HECTARES?|HAS\.?|HA\.?)(?=\s|[.,;]|$)/i);
       if (areaNumMatch) {
         areaVal = areaNumMatch[1];
+        areaIsHectares = /^(?:HECTARES?|HAS\.?|HA\.?)$/i.test(areaNumMatch[2]);
       } else {
         const areaWordsMatch = text.match(/\bcontaining\s+an\s+area\s+of\s+([A-Z\s-]+?)\s*(?:\(\s*(\d+(?:\.\d+)?)\s*|\bSQUARE\s+MET(?:ER|RE)S?)/i);
         if (areaWordsMatch) {
@@ -2491,7 +2604,7 @@
           : planMatch
             ? planMatch[1].toUpperCase().replace(/\s+/g, "-")
             : "",
-        areaLabel: areaVal ? `AREA = ${areaVal} SQ.M.` : "",
+        areaLabel: areaVal ? (areaIsHectares ? `AREA = ${(Number(String(areaVal).replace(/,/g, "")) * 10000).toLocaleString("en-US", { maximumFractionDigits: 2 })} SQ.M. (${areaVal} HAS.)` : `AREA = ${areaVal} SQ.M.`) : "",
         location,
         locationParts: parsedLocation,
         owner: extractRegisteredOwner(raw)
@@ -2593,7 +2706,7 @@
         geMunicipality: resolved.municipality || "",
         geProvince: resolved.province || "",
         geIsland: parsed.island || resolved.island || "LUZON",
-        geSurveyDate: (source.match(/\b(?:date\s+of\s+(?:subdivision\s+|consolidation\s+|relocation\s+)?survey|surveyed\s+on|survey\s+date)\s*[:\-]?\s*([A-Za-z0-9,\s/-]+?)(?=\s*\b(?:geodetic|notes|date\s+approved|bearings|declination|area|description)\b|[.;\n]|$)/i) || [])[1] || "",
+        geSurveyDate: (source.match(/\b(?:date\s+of\s+(?:(?:subd(?:ivision)?|cons(?:olidation)?|reloc(?:ation)?)(?:\s*\/\s*(?:subd(?:ivision)?|cons(?:olidation)?|reloc(?:ation)?))?\s+)?survey|surveyed\s+on|survey\s+date)\s*[:\-]?\s*([A-Za-z0-9,\s/-]+?)(?=\s*\b(?:geodetic|notes|date\s+approved|bearings|declination|area|description)\b|[.;\n]|$)/i) || [])[1] || "",
         geTieMonument: (tie && tie.monument) || ""
       };
 
@@ -2623,16 +2736,63 @@
       applyFixedGeSignatoriesToInputs();
     }
 
+    function classifyEncumbranceKindClient(text) {
+      const low = String(text || "").toLowerCase();
+      if (/\b(?:cancellation|cancelling|release\s+of\s+(?:real\s+estate\s+)?mortgage|discharge\s+of\s+mortgage|lifting\s+of|withdrawal\s+of)\b/.test(low)) {
+        return "CANCELLATION / RELEASE";
+      }
+      if (/\b(?:lis\s+pendens|adverse\s+claim|notice\s+of\s+levy|\blevy\b|writ\s+of\s+(?:attachment|execution)|preliminary\s+injunction|restraining\s+order|foreclosure|sheriff'?s\s+sale|certificate\s+of\s+sale|expropriation|notice\s+of\s+coverage)\b/.test(low)) {
+        return "LEGAL ALERT";
+      }
+      if (/\b(?:rule\s*74|section\s*4\s*,?\s*rule\s*74|ra\s*26|republic\s+act\s+no\.?\s*26)\b/.test(low)) {
+        return "SEC. 4 RULE 74 / RA 26";
+      }
+      if (/\b(?:easement|right[\s-]+of[\s-]+way|road\s+widening|servitude)\b/.test(low)) {
+        return "EASEMENT / ROW";
+      }
+      if (/\b(?:real\s+estate\s+mortgage|mortgage|chattel\s+mortgage)\b/.test(low)) {
+        return "MORTGAGE";
+      }
+      if (/\b(?:extrajudicial\s+settlement|deed\s+of\s+(?:absolute\s+|partial\s+)?sale|donation|partition|segregation|subdivision|consolidation)\b/.test(low)) {
+        return "CONVEYANCE / SEGREGATION";
+      }
+      if (/\b(?:lease|usufruct|restriction|homeowners|special\s+power\s+of\s+attorney)\b/.test(low)) {
+        return "RESTRICTION / LEASE";
+      }
+      return "ANNOTATION";
+    }
+
+    function extractEncumbranceDateClient(text) {
+      const datePat = "((?:\\d{1,2}[/-]\\d{1,2}[/-]\\d{2,4})|(?:\\d{4}-\\d{1,2}-\\d{1,2})|(?:(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\\.?\\s+\\d{1,2},?\\s+\\d{4}))";
+      const patterns = [
+        new RegExp(`\\b(?:date\\s+of\\s+inscription|date\\s+registered|registered\\s+on|entered\\s+on|inscribed\\s+on|date)\\s*:\\s*${datePat}`, "i"),
+        new RegExp(`\\b(?:dated|date\\s+of\\s+instrument)\\s*:?\\s*${datePat}`, "i")
+      ];
+      for (const pat of patterns) {
+        const m = String(text || "").match(pat);
+        if (!m) continue;
+        const clean = m[1].replace(/\./g, "").replace(/\s+/g, " ").trim();
+        const parsed = new Date(clean);
+        return {
+          text: clean,
+          date: Number.isFinite(parsed.getTime()) ? parsed : null
+        };
+      }
+      return { text: "", date: null };
+    }
+
     function parseEncumbrancesClient(raw) {
       const source = String(raw || "");
       const memoAt = source.search(/\bMEMORANDUM\s+OF\s+ENCUMBRANCES\b/i);
       if (memoAt < 0) return [];
       const memo = source.slice(memoAt).replace(/^[\s\S]*?\bMEMORANDUM\s+OF\s+ENCUMBRANCES\b/i, "");
-      let matches = [...memo.matchAll(/^\s*ENTRY\s+NO\.?\s*[:#]?\s*([A-Z0-9-]+)\b/gim)];
-      if (!matches.length) matches = [...memo.matchAll(/\bENTRY\s+NO\.?\s*[:#]?\s*([A-Z0-9-]+)\b/gi)];
+      let matches = [...memo.matchAll(/^\s*(?:ENTRY|INSCRIPTION)\s+(?:NO\.?)?\s*[:#]?\s*([A-Z0-9-]+)\b/gim)];
+      if (!matches.length) matches = [...memo.matchAll(/\b(?:ENTRY|INSCRIPTION)\s+NO\.?\s*[:#]?\s*([A-Z0-9-]+)\b/gi)];
       if (!matches.length) {
         return memo.trim() ? [{
           entry_no: "",
+          date: extractEncumbranceDateClient(memo).text,
+          kind: classifyEncumbranceKindClient(memo),
           text: memo.trim(),
           status: "ACTIVE",
           cancels: [],
@@ -2641,17 +2801,20 @@
       }
       const entries = matches.map((match, index) => {
         const end = index + 1 < matches.length ? matches[index + 1].index : memo.length;
-        const text = memo.slice(match.index + match[0].length, end).replace(/^[\s:;.-]+|[\s:;.-]+$/g, "").replace(/\s+/g, " ");
-        const cancellation = text.match(/\bCANCELLATION\s+OF\s+ENTRY\s+NO\.?\s*([A-Z0-9-]+)\b/i);
-        let status = /\b(?:lis\s+pendens|adverse\s+claim|levy)\b/i.test(text) ? "LEGAL ALERT" : "ACTIVE";
-        if (status === "ACTIVE" && /\b(?:rule\s*74|ra\s*26|republic\s+act\s+no\.?\s*26)\b/i.test(text)) {
-          const dateMatch = text.match(/\b(?:dated|date|registered\s+on|entered\s+on)\s*:?\s*((?:\d{1,2}[/-]\d{1,2}[/-]\d{2,4})|(?:\d{4}-\d{1,2}-\d{1,2})|(?:[A-Z]+\s+\d{1,2},?\s+\d{4}))/i);
-          const entryDate = dateMatch ? new Date(dateMatch[1]) : null;
-          if (entryDate && Number.isFinite(entryDate.getTime()) &&
-              (Date.now() - entryDate.getTime()) > 730 * 24 * 60 * 60 * 1000) status = "EXPIRED";
+        const text = memo.slice(match.index + match[0].length, end).replace(/^[\s:;.\-/]+|[\s:;.\-/]+$/g, "").replace(/\s+/g, " ");
+        const cancelMatches = [...text.matchAll(
+          /\b(?:CANCELLATION\s+OF|CANCELLING|RELEASE\s+OF\s+(?:REAL\s+ESTATE\s+)?MORTGAGE[^.;\n]{0,80}?|DISCHARGE\s+OF\s+MORTGAGE[^.;\n]{0,80}?|LIFTING\s+OF[^.;\n]{0,80}?|WITHDRAWAL\s+OF[^.;\n]{0,80}?)\b(?:ENTRY|INSCRIPTION)\s+(?:NO\.?)?\s*[:#]?\s*([A-Z0-9-]+)\b/gi
+        )].map((m) => m[1]);
+        const kind = classifyEncumbranceKindClient(text);
+        const dateInfo = extractEncumbranceDateClient(text);
+        let status = kind === "LEGAL ALERT" ? "LEGAL ALERT" : "ACTIVE";
+        if (status === "ACTIVE" && kind === "SEC. 4 RULE 74 / RA 26") {
+          if (dateInfo.date && (Date.now() - dateInfo.date.getTime()) > 730 * 24 * 60 * 60 * 1000) {
+            status = "EXPIRED";
+          }
         }
         let technicalDescription = "";
-        if (/\b(?:right[\s-]+of[\s-]+way|road\s+widening|technical\s+description|segregat(?:ed|ion))\b/i.test(text)) {
+        if (/\b(?:right[\s-]+of[\s-]+way|road\s+widening|technical\s+description|segregat(?:ed|ion)|subdivid(?:ed|ing)|portion\s+of)\b/i.test(text)) {
           const tableDescription = convertTabularEtitles(text);
           const start = text.search(/\b(?:beginning|commencing|starting)\s+at\b/i);
           technicalDescription = tableDescription || (start >= 0 ? text.slice(start) : "");
@@ -2659,9 +2822,11 @@
         }
         return {
           entry_no: match[1],
+          date: dateInfo.text,
+          kind,
           text,
           status,
-          cancels: cancellation ? [cancellation[1]] : [],
+          cancels: [...new Set(cancelMatches)],
           technical_description: technicalDescription
         };
       });
@@ -2684,6 +2849,14 @@
         const number = document.createElement("td");
         number.textContent = entry.entry_no || entry.entryNo || "(not stated)";
         row.appendChild(number);
+
+        const dateCell = document.createElement("td");
+        dateCell.textContent = entry.date || extractEncumbranceDateClient(entry.text || "").text || "—";
+        row.appendChild(dateCell);
+
+        const kindCell = document.createElement("td");
+        kindCell.textContent = entry.kind || classifyEncumbranceKindClient(entry.text || "");
+        row.appendChild(kindCell);
 
         const statusCell = document.createElement("td");
         const badge = document.createElement("span");
@@ -2868,10 +3041,10 @@
         .replace(/\(\s*(road(?:\s+lot(?:\s+[A-Z0-9-]+)?)?)\s*\)/gi, " $1 ")
         // Keep reference codes printed in parentheses, e.g. (LRA) on a plan number.
         .replace(/\(([^)]*)\)/g, " $1 ")
-        .replace(/^(?:(?:NE|NW|SE|SW|N|S|E|W|NORTHEAST|NORTHWEST|SOUTHEAST|SOUTHWEST|NORTH|SOUTH|EAST|WEST)\.?\s+)?(?:along\s+(?:the\s+)?(?:lines?|points?)\s*[0-9,\s-]+\s+)?(?:by|along|with|adjoining|abutting|bordering)\s+/i, "")
+        .replace(/\bADJOINING\s+LOT(?:\(S\)|S)?\b/gi, " ").replace(/^(?:(?:NE|NW|SE|SW|N\.?E\.?|N\.?W\.?|S\.?E\.?|S\.?W\.?|N|S|E|W|NORTHEAST|NORTHWEST|SOUTHEAST|SOUTHWEST|NORTH|SOUTH|EAST|WEST|ADJ)\.?\s+)+(?:along\s+(?:the\s+)?(?:lines?|points?)\s*[0-9,\s-]+\s+)?(?:(?:by|along|with|adjoining|abutting|bordering)\s+)?/i, "").replace(/^(?:along\s+(?:the\s+)?(?:lines?|points?)\s*[0-9,\s-]+\s+)?(?:by|along|with|adjoining|abutting|bordering)\s+/i, "")
         .replace(/\s*(?:&(?:amp;)?|AND)\s+(?:NE|NW|SE|SW|NORTHEAST|NORTHWEST|SOUTHEAST|SOUTHWEST|NORTH|SOUTH|EAST|WEST)\b\.?[\s\S]*$/i, "")
         .replace(/\b(?:(?:on\s+)?the\s+)?(?:NE|NW|SE|SW|N|S|E|W|NORTHEAST|NORTHWEST|SOUTHEAST|SOUTHWEST|NORTH|SOUTH|EAST|WEST)\s+(?:SIDE\s+)?ALONG\s+(?:THE\s+)?(?:LINE|LINES|POINT|POINTS)\b[\s\S]*$/i, "")
-        .replace(/\bALONG\s+(?:THE\s+)?(?:LINE|LINES|POINT|POINTS)\s+[0-9,\s-]+\s+(?:BY|TO)\b/gi, " ")
+        .replace(/\bALONG\s+(?:THE\s+)?(?:LINE|LINES|POINT|POINTS)\s+[0-9,\s-]+\s+(?:BY|TO)\b/gi, " ").replace(/\b(?:BEGINNING|COMMENCING|STARTING)\s+AT\b[\s\S]*$/i, "").replace(/\b(?:IS\s+REGISTERED|IT\s+IS\s+FURTHER\s+CERTIFIED|CONTAINING\s+(?:AN?\s+)?AREA|TIE\s+POINT)\b[\s\S]*$/i, "")
         .replace(/\s+/g, " ")
         .trim()
         .toUpperCase();
@@ -2912,7 +3085,7 @@
     function splitBoundingClauses(text) {
       const boundaryStart = `(?:(?:bounded|bound)\\s+(?:on|to)|on)\\s+(?:the\\s+)?${COMPASS_DIRECTION_PATTERN}`;
       const separators = new RegExp(
-        `\\n+\\s*(?=${boundaryStart}\\b|is\\s+registered\\b|IT\\s+IS\\s+FURTHER\\s+CERTIFIED\\b)|;|\\.(?=\\s*(?:${boundaryStart}|beginning|commencing|starting|thence|containing|is\\s+registered|IT\\s+IS\\s+FURTHER\\s+CERTIFIED|This\\s+certificate)\\b)|,\\s*(?=(?:and\\s+)?${boundaryStart}\\b)|\\s+and\\s+(?=${boundaryStart}\\b)`,
+        `\\n+\\s*(?=${boundaryStart}\\b|is\\s+registered\\b|IT\\s+IS\\s+FURTHER\\s+CERTIFIED\\b)|;|\\.(?=\\s*(?:${boundaryStart}|beginning|commencing|starting|thence|containing|is\\s+registered|IT\\s+IS\\s+FURTHER\\s+CERTIFIED|This\\s+certificate)\\b)|,\\s*(?=(?:and\\s+)?${boundaryStart}\\b)|(?<!\\bbounded)(?<!\\bbound)\\s+(?:and\\s+)?(?=(?:(?:bounded|bound)\\s+(?:on|to)|on)\\s+the\\s+${COMPASS_DIRECTION_PATTERN}\\b)`,
         "i"
       );
       return String(text || "")
@@ -2978,14 +3151,14 @@
 
     function parseBearingFromClause(clause) {
       const quadrantPattern =
-        /\b(NORTH|SOUTH|N|S)\.?\s*(?:(\d{1,3}(?:\.\d+)?)\s*(?:(?:degrees?|deg\.?|d\.?|°|º|o(?=\s|\d))\s*)(?:(\d{1,2}(?:\.\d+)?)\s*(?:minutes?|mins?|min\.?|['′`´])?\s*)?(?:(\d{1,2}(?:\.\d+)?)\s*(?:seconds?|secs?|sec\.?|["″])?\s*)?|(\d{1,2})\s*[-:]\s*(\d{1,2})(?:\s*[-:]\s*(\d{1,2}(?:\.\d+)?))?\s*|(\d{1,2})\s+(\d{1,2})(?:\s*['′`´])?(?:\s+(\d{1,2}(?:\.\d+)?)(?:\s*["″])?)?\s+)(EAST|WEST|E|W)\b/i;
+        /\b(NORTH|SOUTH|N|S)\.?\s*(?:(\d{1,3}(?:\.\d+)?)\s*(?:(?:degrees?|deg\.?|d\.?|°|º|o(?=\s|\d))\s*)(?:(\d{1,2}(?:\.\d+)?)\s*(?:(?:minutes?|mins?|min\.?|['′`´])\s*(?:(\d{1,2}(?:\.\d+)?)\s*(?:seconds?|secs?|sec\.?|["″])?\s*)?|["″]\s*|(?:\s+(\d{1,2}(?:\.\d+)?)\s*(?:seconds?|secs?|sec\.?|["″])?\s*)?))?|(\d{1,2})\s*[-:]\s*(\d{1,2})(?:\s*[-:]\s*(\d{1,2}(?:\.\d+)?))?\s*|(\d{1,2})\s+(\d{1,2})(?:\s*['′`´])?(?:\s+(\d{1,2}(?:\.\d+)?)(?:\s*["″])?)?\s+)(EAST|WEST|E|W)\b/i;
       const match = clause.match(quadrantPattern);
       if (match) {
         const ns = /^(?:N|NORTH)$/i.test(match[1]) ? "N" : "S";
-        const ew = /^(?:E|EAST)$/i.test(match[11]) ? "E" : "W";
-        const deg = Number(match[2] || match[5] || match[8] || 0);
-        const min = Number(match[3] || match[6] || match[9] || 0);
-        const sec = Number(match[4] || match[7] || match[10] || 0);
+        const ew = /^(?:E|EAST)$/i.test(match[12]) ? "E" : "W";
+        const deg = Number(match[2] || match[6] || match[9] || 0);
+        const min = Number(match[3] || match[7] || match[10] || 0);
+        const sec = Number(match[4] || match[5] || match[8] || match[11] || 0);
         if (
           deg > 90 ||
           min >= 60 ||
@@ -3619,6 +3792,305 @@
       return false;
     }
 
+    function polygonHasHairpinSpike(poly) {
+      const n = poly.length;
+      if (n < 3) return false;
+      const dirs = [];
+      for (let i = 0; i < n; i++) {
+        const a = poly[i];
+        const b = poly[(i + 1) % n];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const len = Math.hypot(dx, dy);
+        if (len < 1e-6) return true;
+        dirs.push({ x: dx / len, y: dy / len });
+      }
+      for (let i = 0; i < n; i++) {
+        const a = dirs[i];
+        const b = dirs[(i + 1) % n];
+        if (a.x * b.x + a.y * b.y < -0.985) return true;
+      }
+      return false;
+    }
+
+    function evaluatePlotBlockReasons(legs, polygonPts, closureError, statedArea, plottedArea, seqWarnings) {
+      const reasons = [];
+      const perimeter = legs.reduce((sum, leg) => sum + leg.dist, 0);
+      const maxClosure = Math.max(0.5, perimeter * 0.02);
+      if (closureError > maxClosure) {
+        reasons.push(
+          `Traverse does not close: gap is ${closureError.toFixed(3)} m (limit ${maxClosure.toFixed(2)} m). A leg may be missing or have a wrong bearing/distance.`
+        );
+      }
+      if (polygonSelfIntersects(polygonPts)) {
+        reasons.push("Boundary edges cross each other (self-intersecting polygon).");
+      }
+      if (polygonHasHairpinSpike(polygonPts)) {
+        reasons.push("Detected a 180° hairpin spike folding back over the previous edge (likely a flipped N/S or E/W quadrant).");
+      }
+      if (statedArea !== null && statedArea > 0) {
+        const diffPct = (Math.abs(plottedArea - statedArea) / statedArea) * 100;
+        if (diffPct > 10) {
+          reasons.push(
+            `Computed area (${plottedArea.toFixed(1)} sq. m.) differs from stated area (${statedArea} sq. m.) by ${diffPct.toFixed(1)}%.`
+          );
+        }
+      }
+      if (seqWarnings && seqWarnings.length && closureError > Math.max(0.15, perimeter * 0.005)) {
+        reasons.push("Point numbering sequence is broken (missing or skipped corner in scan).");
+      }
+      return reasons;
+    }
+
+    function setPlotBlockedBanner(reasons) {
+      const banner = document.getElementById("plotBlockedBanner");
+      if (!banner) return;
+      if (!reasons || !reasons.length) {
+        banner.hidden = true;
+        banner.textContent = "";
+        return;
+      }
+      banner.hidden = false;
+      banner.textContent =
+        "Plotting blocked — technical description failed verification (fix the highlighted leg(s) in the table below, or check 'Force plot even if verification fails'):\n• " +
+        reasons.join("\n• ");
+    }
+
+    const OCR_DIGIT_CONFUSIONS = {
+      "0": ["6", "8", "9"],
+      "1": ["7", "4"],
+      "2": ["7", "3"],
+      "3": ["5", "8", "2"],
+      "4": ["1", "9"],
+      "5": ["3", "6", "8"],
+      "6": ["0", "5", "8"],
+      "7": ["1", "2"],
+      "8": ["3", "5", "6", "0"],
+      "9": ["0", "4", "8"]
+    };
+
+    function repairSingleLegOcrDigits(legs, threshold, statedArea = null) {
+      const base = computeTraverseDelta(legs);
+      const baseArea = computeTraverseArea(legs);
+      const areaOkInit = statedArea === null || !(statedArea > 0) ||
+        Math.abs(baseArea - statedArea) / statedArea <= 0.04;
+      if (base.err <= threshold && areaOkInit) return null;
+
+      let best = null;
+      for (let i = 0; i < legs.length; i++) {
+        const origDist = legs[i].dist;
+        const distStr = origDist.toFixed(2);
+        const digitPositions = [];
+        for (let p = 0; p < distStr.length; p++) {
+          if (/\d/.test(distStr[p])) digitPositions.push(p);
+        }
+        const distCandidates = new Set();
+        for (const p1 of digitPositions) {
+          for (const alt1 of (OCR_DIGIT_CONFUSIONS[distStr[p1]] || [])) {
+            const s1 = distStr.slice(0, p1) + alt1 + distStr.slice(p1 + 1);
+            distCandidates.add(Number(s1));
+            for (const p2 of digitPositions) {
+              if (p2 <= p1) continue;
+              for (const alt2 of (OCR_DIGIT_CONFUSIONS[distStr[p2]] || [])) {
+                const s2 = s1.slice(0, p2) + alt2 + s1.slice(p2 + 1);
+                distCandidates.add(Number(s2));
+              }
+            }
+          }
+        }
+
+        for (const newD of distCandidates) {
+          if (!Number.isFinite(newD) || newD <= 0 || newD > 5000 || Math.abs(newD - origDist) < 1e-6) continue;
+          const candidate = legs.map((l) => ({ ...l }));
+          candidate[i].dist = newD;
+          if (polygonSelfIntersects(legsToVertices(candidate).slice(0, candidate.length))) continue;
+          const res = computeTraverseDelta(candidate);
+          const area = computeTraverseArea(candidate);
+          const areaOk = statedArea === null || !(statedArea > 0) ||
+            Math.abs(area - statedArea) / statedArea <= 0.03;
+          if (res.err <= threshold && res.err < base.err * 0.25 && areaOk) {
+            const areaDiff = statedArea ? Math.abs(area - statedArea) : 0;
+            const score = res.err * 100 + areaDiff;
+            if (!best || score < best.score) {
+              best = {
+                score,
+                legs: candidate,
+                err: res.err,
+                note: `Auto-fixed Leg ${i + 1} OCR digit slip (${origDist.toFixed(2)} m -> ${newD.toFixed(2)} m) to close traverse (${base.err.toFixed(3)} m -> ${res.err.toFixed(3)} m, area ${area.toFixed(2)} sq. m.).`
+              };
+            }
+          }
+        }
+
+        for (const [field, maxVal] of [["deg", 90], ["min", 59]]) {
+          const origVal = Math.trunc(Number(legs[i][field]) || 0);
+          const valStr = String(origVal).padStart(2, "0");
+          for (const pos of [0, 1]) {
+            for (const alt of (OCR_DIGIT_CONFUSIONS[valStr[pos]] || [])) {
+              const newVal = Number(valStr.slice(0, pos) + alt + valStr.slice(pos + 1));
+              if (newVal > maxVal || newVal === origVal) continue;
+              const candidate = legs.map((l) => ({ ...l }));
+              candidate[i][field] = newVal;
+              candidate[i].cad = formatCadBearing(
+                candidate[i].ns, candidate[i].deg, candidate[i].min, candidate[i].sec, candidate[i].ew
+              );
+              if (polygonSelfIntersects(legsToVertices(candidate).slice(0, candidate.length))) continue;
+              const res = computeTraverseDelta(candidate);
+              const area = computeTraverseArea(candidate);
+              const areaOk = statedArea === null || !(statedArea > 0) ||
+                Math.abs(area - statedArea) / statedArea <= 0.03;
+              if (res.err <= threshold && res.err < base.err * 0.25 && areaOk) {
+                const areaDiff = statedArea ? Math.abs(area - statedArea) : 0;
+                const score = res.err * 100 + areaDiff;
+                if (!best || score < best.score) {
+                  best = {
+                    score,
+                    legs: candidate,
+                    err: res.err,
+                    note: `Auto-fixed Leg ${i + 1} OCR ${field} digit slip (${String(origVal).padStart(2, "0")} -> ${String(newVal).padStart(2, "0")}) to close traverse (${base.err.toFixed(3)} m -> ${res.err.toFixed(3)} m).`
+                  };
+                }
+              }
+            }
+          }
+        }
+      }
+      return best;
+    }
+
+    function stringEditDistance(a, b) {
+      const s1 = String(a || "");
+      const s2 = String(b || "");
+      let prev = Array.from({ length: s2.length + 1 }, (_, j) => j);
+      for (let i = 1; i <= s1.length; i++) {
+        const curr = [i];
+        for (let j = 1; j <= s2.length; j++) {
+          curr.push(
+            Math.min(
+              curr[j - 1] + 1,
+              prev[j] + 1,
+              prev[j - 1] + (s1[i - 1] === s2[j - 1] ? 0 : 1)
+            )
+          );
+        }
+        prev = curr;
+      }
+      return prev[s2.length];
+    }
+
+    function bearingFromVector(dx, dy) {
+      const dist = Math.hypot(dx, dy);
+      if (!Number.isFinite(dist) || dist < 1e-6) return null;
+      const az = ((Math.atan2(dx, dy) * 180) / Math.PI + 360) % 360;
+      let ns = "N", ew = "E", q = az;
+      if (az < 90) { ns = "N"; ew = "E"; q = az; }
+      else if (az < 180) { ns = "S"; ew = "E"; q = 180 - az; }
+      else if (az < 270) { ns = "S"; ew = "W"; q = az - 180; }
+      else { ns = "N"; ew = "W"; q = 360 - az; }
+      const totalSec = Math.round(q * 3600);
+      const deg = Math.floor(totalSec / 3600);
+      const rem = totalSec % 3600;
+      const min = Math.floor(rem / 60);
+      const sec = rem % 60;
+      return {
+        ns, deg, min, sec, ew,
+        dist: Number(dist.toFixed(2)),
+        cad: formatCadBearing(ns, deg, min, sec, ew)
+      };
+    }
+
+    function computeExactClosingLegSuggestion(legs, index) {
+      if (!legs || legs.length < 3 || index < 0 || index >= legs.length) return null;
+      let otherDx = 0;
+      let otherDy = 0;
+      for (let i = 0; i < legs.length; i++) {
+        if (i === index) continue;
+        const rad = (toAzimuthDeg(legs[i].ns, legs[i].deg, legs[i].min, legs[i].sec, legs[i].ew) * Math.PI) / 180;
+        otherDx += legs[i].dist * Math.sin(rad);
+        otherDy += legs[i].dist * Math.cos(rad);
+      }
+      return bearingFromVector(-otherDx, -otherDy);
+    }
+
+    function repairSingleLegResidual(legs, threshold, statedArea = null) {
+      if (legs.length < 3) return null;
+      const base = computeTraverseDelta(legs);
+      const baseArea = computeTraverseArea(legs);
+      const perim = legs.reduce((s, l) => s + l.dist, 0) || 1;
+      const basePoly = legsToVertices(legs).slice(0, legs.length);
+      const areaOkInit = statedArea === null || !(statedArea > 0) ||
+        Math.abs(baseArea - statedArea) / statedArea <= 0.04;
+      if (base.err <= threshold && areaOkInit && !polygonSelfIntersects(basePoly) && !polygonHasHairpinSpike(basePoly)) {
+        return null;
+      }
+
+      let best = null;
+      for (let i = 0; i < legs.length; i++) {
+        const orig = legs[i];
+        const solved = computeExactClosingLegSuggestion(legs, i);
+        if (!solved || solved.dist < 0.1 || solved.dist > 10000) continue;
+        const origAz = toAzimuthDeg(orig.ns, orig.deg, orig.min, orig.sec, orig.ew);
+        const solvedAz = toAzimuthDeg(solved.ns, solved.deg, solved.min, solved.sec, solved.ew);
+        const angDiff = Math.abs(((solvedAz - origAz + 180) % 360) - 180);
+        const distRel = Math.abs(solved.dist - orig.dist) / Math.max(orig.dist, solved.dist, 1);
+
+        const variants = [];
+        if (angDiff <= 1.5) {
+          variants.push(["distance", { ...orig, dist: solved.dist }, 0]);
+        }
+        if (distRel <= 0.03 || Math.abs(solved.dist - orig.dist) <= 0.15) {
+          variants.push(["bearing", {
+            ...orig,
+            ns: solved.ns, deg: solved.deg, min: solved.min, sec: solved.sec, ew: solved.ew,
+            cad: solved.cad
+          }, 0.5]);
+        }
+        variants.push(["bearing+distance", { ...orig, ...solved }, 1.5]);
+
+        for (const [mode, repLeg, penalty] of variants) {
+          const candidate = legs.map((l, idx) => (idx === i ? repLeg : { ...l }));
+          const poly = legsToVertices(candidate).slice(0, candidate.length);
+          if (polygonSelfIntersects(poly) || polygonHasHairpinSpike(poly)) continue;
+          const res = computeTraverseDelta(candidate);
+          if (res.err > Math.max(0.15, perim * 0.008)) continue;
+          const area = computeTraverseArea(candidate);
+          const areaPct = statedArea && statedArea > 0
+            ? (Math.abs(area - statedArea) / statedArea) * 100
+            : null;
+          if (areaPct !== null && areaPct > 3.5) continue;
+
+          const distEdits = stringEditDistance(orig.dist.toFixed(2), repLeg.dist.toFixed(2));
+          const degEdits = stringEditDistance(String(Math.trunc(orig.deg)).padStart(2, "0"), String(Math.trunc(repLeg.deg)).padStart(2, "0"));
+          const minEdits = stringEditDistance(String(Math.trunc(orig.min)).padStart(2, "0"), String(Math.trunc(repLeg.min)).padStart(2, "0"));
+          const qFlips = Number(orig.ns !== repLeg.ns) + Number(orig.ew !== repLeg.ew);
+
+          let plausible = false;
+          if (mode === "distance") {
+            plausible = distEdits <= 2 || (areaPct !== null && areaPct <= 1.5);
+          } else if (mode === "bearing") {
+            plausible = (qFlips >= 1 && degEdits === 0 && minEdits <= 1) ||
+              (degEdits + minEdits <= 2) || (areaPct !== null && areaPct <= 1.5);
+          } else {
+            plausible = areaPct !== null && areaPct <= 1.5 &&
+              (distEdits <= 2 || (degEdits + minEdits <= 2 && distRel <= 0.15));
+          }
+          if (!plausible) continue;
+
+          const score = penalty + distEdits * 1.2 + degEdits * 1.5 + minEdits * 0.8 +
+            qFlips * 1.0 + (areaPct || 0) * 2.0 + res.err * 25.0;
+          if (!best || score < best.score) {
+            best = {
+              score,
+              legs: candidate,
+              err: res.err,
+              note: `Auto-fixed Leg ${i + 1} (${mode}: ${orig.cad} ${orig.dist.toFixed(2)} m -> ${repLeg.cad} ${repLeg.dist.toFixed(2)} m) via exact closure math (${base.err.toFixed(3)} m -> ${res.err.toFixed(3)} m, area ${area.toFixed(2)} sq. m.).`
+            };
+          }
+        }
+      }
+      return best;
+    }
+
     function autoRepairLegsForClosure(legs, threshold, statedArea = null) {
       const notes = [];
       let workingLegs = legs.map((l) => ({ ...l }));
@@ -3707,6 +4179,24 @@
           workingLegs = bestDistFix.legs;
           current = computeTraverseDelta(workingLegs);
           notes.push(bestDistFix.note);
+        }
+      }
+
+      if (current.err > threshold) {
+        const digitFix = repairSingleLegOcrDigits(workingLegs, threshold, statedArea);
+        if (digitFix) {
+          workingLegs = digitFix.legs;
+          current = computeTraverseDelta(workingLegs);
+          notes.push(digitFix.note);
+        }
+      }
+
+      if (current.err > threshold) {
+        const residualFix = repairSingleLegResidual(workingLegs, threshold, statedArea);
+        if (residualFix) {
+          workingLegs = residualFix.legs;
+          current = computeTraverseDelta(workingLegs);
+          notes.push(residualFix.note);
         }
       }
 
@@ -3837,116 +4327,205 @@
     // label in the drawing, so every boundary line is annotated.
     const UNSTATED_ADJOINING_LABEL = "ADJOINING LOT";
 
+    function parseBoundaryLineChains(lineSpec, nLegs) {
+      const indices = [];
+      if (!lineSpec || !nLegs) return indices;
+      const chains = String(lineSpec).split(/\s*(?:,|&|\/|\band\b)\s*/i);
+      for (const chain of chains) {
+        const nums = (chain.match(/\d+/g) || [])
+          .map(Number)
+          .filter((num) => Number.isInteger(num) && num >= 1 && num <= nLegs);
+        if (nums.length < 2) continue;
+        for (let k = 0; k < nums.length - 1; k++) {
+          const a = nums[k];
+          const b = nums[k + 1];
+          if (a === b) continue;
+          // Forward adjacent (e.g. 1-2 -> 0, 5-1 -> 4)
+          if (b === (a % nLegs) + 1) {
+            const idx = a - 1;
+            if (!indices.includes(idx)) indices.push(idx);
+            continue;
+          }
+          // Backward adjacent (e.g. 1-5 on 5-sided -> 4, 2-1 -> 0) — never wrap across all other sides
+          if (a === (b % nLegs) + 1) {
+            const idx = b - 1;
+            if (!indices.includes(idx)) indices.push(idx);
+            continue;
+          }
+          // Non-adjacent pair (e.g. 1-3): take only the shorter walk around the polygon
+          const fwdSteps = ((b - a) % nLegs + nLegs) % nLegs;
+          const bwdSteps = ((a - b) % nLegs + nLegs) % nLegs;
+          if (fwdSteps <= bwdSteps) {
+            let cur = a - 1;
+            for (let s = 0; s < fwdSteps; s++) {
+              if (!indices.includes(cur)) indices.push(cur);
+              cur = (cur + 1) % nLegs;
+            }
+          } else {
+            let cur = (a - 2 + nLegs) % nLegs;
+            for (let s = 0; s < bwdSteps; s++) {
+              if (!indices.includes(cur)) indices.push(cur);
+              cur = (cur - 1 + nLegs) % nLegs;
+            }
+          }
+        }
+      }
+      return indices;
+    }
+
+    function extractTabularBoundariesDirect(rawText, nLegs) {
+      const found = new Map();
+      const mother = String(rawText || "").split(/\bMEMORANDUM\s+OF\s+ENCUMBRANCES\b/i)[0];
+      const bndMatch = mother.match(
+        /\bBOUNDARIES\s*:\s*([\s\S]*?)(?=\bTIE\s+POINT\s*:|\b(?:LINES?|CORNERS?|FROM\s*\|?\s*TO)\s*\|?\s*BEARINGS?\b|\b(?:BEGINNING|COMMENCING|STARTING)\s+AT\b|\bAREA\s*[:=]|$)/i
+      );
+      if (!bndMatch) return found;
+      const dirPat = "(?:NORTHEASTERLY|NORTHWESTERLY|SOUTHEASTERLY|SOUTHWESTERLY|NORTHEAST|NORTHWEST|SOUTHEAST|SOUTHWEST|NORTH\\s*[- ]?\\s*EAST|NORTH\\s*[- ]?\\s*WEST|SOUTH\\s*[- ]?\\s*EAST|SOUTH\\s*[- ]?\\s*WEST|NORTH|SOUTH|EAST|WEST|N\\.?\\s*E\\.?|N\\.?\\s*W\\.?|S\\.?\\s*E\\.?|S\\.?\\s*W\\.?|N|S|E|W|ADJ)";
+      const dirSep = "(?:\\s*,\\s*(?:&|and|\\/)\\s*|\\s*(?:,|&|\\/|and)\\s*)";
+      const splitRe = new RegExp(
+        `[ \\t]+(?=(?:LINES?\\s+)?\\d{1,3}(?:\\s*[-–—]\\s*\\d{1,3})+\\s*\\|?\\s*${dirPat}\\b)`,
+        "gi"
+      );
+      const block = bndMatch[1]
+        .replace(/(\b(?:PCS|PSD|BSD|CSD|CCS|CAD|PLS|PSU|FLS|SWO|GSS|MSI)-[A-Z0-9-]*)[ \t]*\r?\n[ \t]*(?!\d{1,3}(?:\s*[-–—]\s*\d{1,3})+(?:\s|\|))([0-9][A-Z0-9-]*)(?=\s*[,;.\r\n]|$)/gi, "$1$2")
+        .replace(splitRe, "\n");
+      const strictRowStartRe = /^(?:(?:LINES?|CORNERS?|COR\.?|PT\.?)\s*)?\d{1,3}(?:\s*(?:[-–—]|to)\s*\d{1,3})+(?=\s|\||$)/i;
+      const rows = [];
+      for (const rawLine of block.split(/\r?\n/)) {
+        let ln = rawLine.trim();
+        if (ln.startsWith("|")) ln = ln.slice(1).trim();
+        if (ln.endsWith("|")) ln = ln.slice(0, -1).trim();
+        if (!ln || /^(?:LINE|DIRECTION|ADJOINING\s+LOT(?:\(S\)|S)?|LINES?\s+DIRECTION(?:\s+ADJOINING\s+LOT(?:\(S\)|S)?)?|[-:\s|]+)$/i.test(ln)) continue;
+        if (strictRowStartRe.test(ln)) {
+          rows.push(ln);
+        } else if (rows.length) {
+          rows[rows.length - 1] += " " + ln;
+        }
+      }
+      const rowRe = /^(?:(?:LINES?|CORNERS?|COR\.?|PT\.?)\s*)?(\d{1,3}(?:\s*(?:[-–—]|to)\s*\d{1,3})+)(?=\s|\||$)\s*\|?\s*(.*)$/i;
+      const dirPrefixRe = new RegExp(`^(?:${dirPat}\\.?(?:${dirSep}${dirPat}\\.?)*)\\s+(.+)$`, "i");
+      for (const row of rows) {
+        const rm = row.match(rowRe);
+        if (!rm) continue;
+        const ptsSpec = rm[1].trim().replace(/\s*(?:[-–—]|to)\s*/gi, "-");
+        const body = rm[2].trim();
+        const cols = body.split("|").map((p) => p.trim()).filter(Boolean);
+        let adjRaw = cols.length >= 2 ? cols.slice(1).join(" ") : "";
+        if (!adjRaw) {
+          const dm = body.match(dirPrefixRe);
+          adjRaw = dm ? dm[1] : body;
+        }
+        adjRaw = adjRaw.replace(/\bADJOINING\s+LOT(?:\(S\)|S)?\b/gi, " ").trim();
+        const cleaned = cleanAdjoiningName(adjRaw);
+        if (!cleaned || /^[0-9-]+$/.test(cleaned)) continue;
+        for (const idx of parseBoundaryLineChains(ptsSpec, nLegs)) {
+          found.set(idx, cleaned);
+        }
+      }
+      return found;
+    }
+
     function mapAdjoiningLotsToLegs(rawText, legs, edgeNormals, notes = []) {
       const mapped = legs.map((l) => cleanAdjoiningName(l.inlineAdjoining || ""));
       const nLegs = legs.length;
       if (!nLegs) return mapped;
 
+      // Pass 1: Direct tabular BOUNDARIES: LINE DIRECTION ADJOINING LOT(S) extraction
+      const directTabular = extractTabularBoundariesDirect(rawText, nLegs);
+      for (const [idx, name] of directTabular.entries()) {
+        if (!mapped[idx]) mapped[idx] = name;
+      }
+
+      // Pass 2: Prose "Bounded on the <DIR>., along line X-Y by <ADJ>" (including ", and along line X-Y by ...")
       const tabular = convertTabularEtitles(rawText);
-      const text = healOcrTitleText(tabular || rawText)
+      const sourceForProse = directTabular.size >= nLegs ? rawText : (tabular || rawText);
+      const text = healOcrTitleText(sourceForProse)
+        .split(/\bMEMORANDUM\s+OF\s+ENCUMBRANCES\b/i)[0]
         .replace(/\r\n?/g, "\n")
         .replace(/[ \t]+/g, " ")
         .trim();
-      const segments = splitBoundingClauses(text);
+      const flat = text.replace(/\s+/g, " ");
+      const bndStart = flat.search(/\b(?:bounded|bound)\s+(?:on|to)\b/i);
+      if (bndStart >= 0) {
+        const scope = flat
+          .slice(bndStart)
+          .split(/\b(?:beginning|commencing|starting)\s+at\b|\bis\s+registered\b|\bIT\s+IS\s+FURTHER\s+CERTIFIED\b|\bTIE\s+POINT\s*:|\bcontaining\s+(?:an?\s+)?area\b/i)[0];
 
-      const boundClauseRegex = new RegExp(
-        `\\b(?:(?:bounded|bound)\\s+(?:on|to)|on)\\s+(?:the\\s+)?(${COMPASS_DIRECTION_PATTERN})\\b\\s*(?:side|boundary)?\\.?\\s*(?:,?\\s*(?:&|and|,|/)\\s+(?:the\\s+)?${COMPASS_DIRECTION_PATTERN}\\b\\s*(?:side|boundary)?\\.?\\s*)*(?:,?\\s*along\\s+(?:the\\s+)?(?:lines?|points?)\\s*(?:from\\s+)?(?:point\\s*)?([0-9,\\s\\-toand]+?)\\s*)?(?:\\s*,?\\s*(?:(?:which\\s+)?is\\s+bounded\\s+by|\\bbounded\\s+by\\b|\\bbordered\\s+by\\b|\\badjoined\\s+by\\b|\\badjacent\\s+to\\b|\\badjoining\\b|\\babutting\\b|\\bby\\b|\\bwith\\b|\\bis\\b|\\bof\\b)|\\s*[:,])\\s*(.+)$`,
-        "i"
-      );
+        const dirPat = "(?:NORTHEASTERLY|NORTHWESTERLY|SOUTHEASTERLY|SOUTHWESTERLY|NORTHEAST|NORTHWEST|SOUTHEAST|SOUTHWEST|NORTH\\s*[- ]?\\s*EAST|NORTH\\s*[- ]?\\s*WEST|SOUTH\\s*[- ]?\\s*EAST|SOUTH\\s*[- ]?\\s*WEST|NORTHERLY|SOUTHERLY|EASTERLY|WESTERLY|NORTHWARD|SOUTHWARD|EASTWARD|WESTWARD|NORTH|SOUTH|EAST|WEST|N\\.?\\s*E\\.?|N\\.?\\s*W\\.?|S\\.?\\s*E\\.?|S\\.?\\s*W\\.?|N|S|E|W)";
+        const dirSep = "(?:\\s*,\\s*(?:&|and|\\/)\\s*|\\s*(?:,|&|\\/|and)\\s*)";
+        const clauseStartRe = new RegExp(
+          `(?:(?:(?:bounded|bound)\\s+(?:on|to)|on)\\s+(?:the\\s+)?(${dirPat})\\b(?:\\s*(?:side|boundary))?\\.?(?:${dirSep}(?:the\\s+)?${dirPat}\\b(?:\\s*(?:side|boundary))?\\.?)*(?:\\s*,?\\s*along\\s+(?:the\\s+)?(?:lines?|points?)\\s*(?:from\\s+)?(?:point\\s*)?([0-9,\\s\\-–—toand]+?))?|(?:[,;]\\s*(?:and\\s+)?|\\band\\s+)along\\s+(?:the\\s+)?(?:lines?|points?)\\s*(?:from\\s+)?(?:point\\s*)?([0-9,\\s\\-–—toand]+?))\\s*,?\\s*(?:(?:which\\s+)?is\\s+bounded\\s+by|\\bbounded\\s+by\\b|\\bbordered\\s+by\\b|\\badjoined\\s+by\\b|\\badjacent\\s+to\\b|\\badjoining\\b|\\babutting\\b|\\bby\\b)`,
+          "gi"
+        );
+        const matches = [...scope.matchAll(clauseStartRe)];
+        let lastCompass = "";
+        for (let mIdx = 0; mIdx < matches.length; mIdx++) {
+          const m = matches[mIdx];
+          const end = mIdx + 1 < matches.length ? matches[mIdx + 1].index : scope.length;
+          const rawAdj = scope
+            .slice(m.index + m[0].length, end)
+            .replace(/[\s,;.]*(?:\band\b)?[\s,;.]*$/i, "")
+            .trim();
+          const adjName = cleanAdjoiningName(rawAdj);
+          if (!adjName) continue;
+          const compass = m[1] || lastCompass;
+          if (m[1]) lastCompass = m[1];
+          const lineSpec = (m[2] || m[3] || "").trim();
 
-      for (const seg of segments) {
-        const match = seg.match(boundClauseRegex);
-        if (!match) continue;
-
-        const compass = match[1];
-        const lineSpec = match[2] || "";
-        const adjName = cleanAdjoiningName(match[3]);
-        if (!adjName) continue;
-
-        let matchedExplicitLine = false;
-
-        if (lineSpec) {
-          const nums = (lineSpec.match(/\d+/g) || [])
-            .map(Number)
-            .filter((num) => Number.isInteger(num) && num >= 1 && num <= nLegs);
-
-          if (nums.length >= 2) {
-            // "along lines 4-5-6" or "7-8-1" names a boundary that runs from the
-            // first point to the last through each listed point, so every leg on
-            // that walk (including the wrap back to point 1) takes the label.
-            for (let k = 0; k < nums.length - 1; k++) {
-              const pEnd = nums[k + 1];
-              let legIndex = nums[k] - 1;
-              let steps = 0;
-              while (steps < nLegs && legIndex >= 0 && legIndex < nLegs) {
-                if (mapped[legIndex] && mapped[legIndex] !== adjName) {
-                  notes.push(
-                    `Bounded ${compass} by ${adjName} overrides ${mapped[legIndex]} on boundary line ${legIndex + 1}; check the source.`
-                  );
-                }
+          let matchedExplicit = false;
+          if (lineSpec) {
+            const idxs = parseBoundaryLineChains(lineSpec, nLegs);
+            for (const legIndex of idxs) {
+              if (!mapped[legIndex]) {
                 mapped[legIndex] = adjName;
-                matchedExplicitLine = true;
-                const pointAfter = ((legIndex + 1) % nLegs) + 1;
-                if (pointAfter === pEnd) break;
-                legIndex = (legIndex + 1) % nLegs;
-                steps += 1;
+              } else if (mapped[legIndex] !== adjName) {
+                notes.push(
+                  `Bounded ${compass || "side"} by ${adjName} conflicts with ${mapped[legIndex]} on line ${legIndex + 1}; check the source.`
+                );
               }
+              matchedExplicit = true;
             }
           }
-        }
 
-        if (!matchedExplicitLine && edgeNormals.length === nLegs) {
-          const targetVec = directionVectorFromCompass(compass);
-          if (targetVec) {
-            const ranked = [];
-            for (let i = 0; i < nLegs; i++) {
-              ranked.push({
-                index: i,
-                dot: edgeNormals[i].nx * targetVec.x + edgeNormals[i].ny * targetVec.y
-              });
-            }
-            ranked.sort((left, right) => right.dot - left.dot);
-            // A second clause facing the same compass takes the next free
-            // side instead of being dropped without a trace.
-            const free = ranked.find((entry) => entry.dot > 0.25 && !mapped[entry.index]);
-            if (free) {
-              mapped[free.index] = adjName;
-            } else if (ranked.length && ranked[0].dot > 0.25) {
-              notes.push(
-                `Bounded ${compass} by ${adjName} could not be placed: line ${ranked[0].index + 1} already carries ${mapped[ranked[0].index]}. Check which side this clause describes.`
-              );
-            } else {
-              notes.push(
-                `Bounded ${compass} by ${adjName} did not match any side direction; check the boundary clause.`
-              );
+          if (!matchedExplicit && compass && edgeNormals.length === nLegs) {
+            const targetVec = directionVectorFromCompass(compass);
+            if (targetVec) {
+              const ranked = edgeNormals.map((edge, idx) => ({
+                index: idx,
+                dot: edge.nx * targetVec.x + edge.ny * targetVec.y
+              })).sort((a, b) => b.dot - a.dot);
+              const free = ranked.find((entry) => entry.dot > 0.35 && !mapped[entry.index]);
+              if (free) {
+                mapped[free.index] = adjName;
+              } else if (ranked.length && ranked[0].dot > 0.25) {
+                notes.push(
+                  `Bounded ${compass} by ${adjName} could not be placed: line ${ranked[0].index + 1} already carries ${mapped[ranked[0].index]}.`
+                );
+              }
             }
           }
         }
       }
 
+      const missingSides = [];
+      for (let i = 0; i < nLegs; i++) {
+        if (!mapped[i]) missingSides.push(`${i + 1}-${(i + 1) % nLegs + 1}`);
+      }
+      if (missingSides.length && missingSides.length < nLegs) {
+        notes.push(
+          `Adjoining lot not stated or unreadable for boundary line(s) ${missingSides.join(", ")} — review or click 'AI Proofread & Fix'.`
+        );
+      }
       return mapped;
     }
 
     // A side whose adjoining owner or feature the title never states borrows the
     // label of the closest stated side, so no cell or boundary line is ever blank.
-    // A tie goes to the side ahead; with nothing stated the generic label is used.
+    // Never fabricate or copy adjoining labels onto sides not stated in the technical description.
     function fillAdjoiningFromNearest(legAdjoining) {
-      const stated = legAdjoining.map((name) =>
-        !name || name === UNSTATED_ADJOINING_LABEL ? "" : name
+      return (Array.isArray(legAdjoining) ? legAdjoining : []).map((name) =>
+        !name || name === UNSTATED_ADJOINING_LABEL ? "" : String(name).trim()
       );
-      const n = stated.length;
-      return stated.map((name, i) => {
-        if (name) return name;
-        let ahead = 0;
-        while (ahead < n && !stated[(i + ahead) % n]) ahead += 1;
-        // Looking ahead stops at the first stated side; a stated side behind this
-        // one wins only if it is closer.
-        for (let back = 1; back < ahead; back += 1) {
-          const candidate = stated[(i - back + n) % n];
-          if (candidate) return candidate;
-        }
-        return ahead < n ? stated[(i + ahead) % n] : UNSTATED_ADJOINING_LABEL;
-      });
     }
     function computeSignedArea(pts) {
       let area2 = 0;
@@ -4234,6 +4813,20 @@
           `Computed Area: ${area.toFixed(2)} sq. m.`
         );
       document.getElementById("warningsBox").textContent = warnings.join("\n");
+      const allowOverride = document.getElementById("allowClosureOverride").checked;
+      const blockReasons = evaluatePlotBlockReasons(
+        legs, vertices.slice(0, legs.length), closure, statedArea, area, validateLegSequence(legs)
+      );
+      if (blockReasons.length && !allowOverride) {
+        setPlotBlockedBanner(blockReasons);
+        currentState.drawing = null;
+        document.getElementById("scrOutput").textContent = "";
+        drawPreview({ vertices: [], labels: [] });
+        document.getElementById("closureInfo").textContent =
+          `BLOCKED (${legs.length} legs | closure: ${closure.toFixed(3)} m | area: ${area.toFixed(2)} sq. m.)`;
+        return;
+      }
+      setPlotBlockedBanner([]);
       buildScrAndPreview();
     }
 
@@ -4241,8 +4834,9 @@
       const tbody = document.getElementById("legMappingBody");
       tbody.innerHTML = "";
       const suspectLegs = new Set(suspectLegIndices);
-      // Filled once for the whole table: no side is ever shown blank.
-      const displayAdjoining = fillAdjoiningFromNearest(legAdjoining);
+      const displayAdjoining = legAdjoining.map((name) =>
+        !name || name === UNSTATED_ADJOINING_LABEL ? "" : name
+      );
 
       legs.forEach((leg, i) => {
         const nextPt = i + 2 === legs.length + 1 ? 1 : i + 2;
@@ -4316,6 +4910,7 @@
         addFix("E/W", "Flip the east/west quadrant of this bearing", () => flipLegQuadrant(i, "ew"));
         addFix("\u00d710", "Multiply this distance by 10 (misplaced decimal point)", () => scaleLegDistance(i, 10));
         addFix("\u00f710", "Divide this distance by 10 (misplaced decimal point)", () => scaleLegDistance(i, 0.1));
+        addFix("Close", "Snap this single leg to the exact bearing & distance that closes the traverse", () => snapLegToClosure(i));
         tdFix.appendChild(fixWrap);
 
         const tdSource = document.createElement("td");
@@ -4348,6 +4943,7 @@
         const input = document.createElement("input");
         input.type = "text";
         input.value = displayAdjoining[i] || "";
+        input.placeholder = "Missing in scan — type adjoining lot/road";
         input.dataset.legIndex = String(i);
         input.setAttribute("aria-label", `Adjoining lot or feature for line ${i + 1}`);
         input.addEventListener("input", (e) => {
@@ -5520,6 +6116,10 @@
     function processTitle(autoSyncFields = true) {
       if (autoSyncFields) resetPreviewView();
       const raw = document.getElementById("titleText").value;
+      const liveEncumbrances = parseEncumbrancesClient(raw + "\n" + scanSourceRawText);
+      if (liveEncumbrances.length || !scannedEncumbrances.length) {
+        renderEncumbrances(liveEncumbrances);
+      }
       const taxWarning = document.getElementById("taxDeclarationWarning");
       if (isNonPlottableTaxDeclaration(raw + "\n" + scanSourceRawText)) {
         taxWarning.hidden = false;
@@ -5536,6 +6136,7 @@
         return;
       }
       taxWarning.hidden = true;
+      setPlotBlockedBanner([]);
       const parts = document.getElementById("startCoord").value.split(",").map(Number);
       const startX = Number.isFinite(parts[0]) ? parts[0] : 100;
       const startY = Number.isFinite(parts[1]) ? parts[1] : 100;
@@ -5636,15 +6237,7 @@
       document.getElementById("closureInfo").textContent =
         `${legs.length} legs | Source closure: ${initialClosure.toFixed(3)} m | Plotted closure: ${activeClosureError.toFixed(3)} m | Computed area: ${plottedArea.toFixed(2)} sq. m.`;
 
-      if (initialClosure > maximumClosureError && !allowOverride && !autoFixClosure) {
-        warnings.push(`Closure error exceeds ${maximumClosureError.toFixed(3)} m.`);
-        warningsBox.textContent = warnings.join("\n");
-        currentState = { legs: [], vertices: [], edgeNormals: [], legAdjoining: [] };
-        document.getElementById("legMappingBody").innerHTML = "";
-        document.getElementById("scrOutput").textContent = "";
-        drawPreview({ vertices: [], labels: [] });
-        return;
-      }
+
 
       const vertices = [{ x: startX, y: startY }];
       let curX = startX;
@@ -5680,9 +6273,13 @@
       }
 
       const mappingNotes = [];
-      const legAdjoining = autoSyncFields
+      let legAdjoining = autoSyncFields
         ? mapAdjoiningLotsToLegs(raw, legs, edgeNormals, mappingNotes)
         : legs.map((_, idx) => currentState.legAdjoining[idx] || "");
+      if (autoSyncFields && scanSourceRawText && legAdjoining.some((v) => !v)) {
+        const backupAdj = mapAdjoiningLotsToLegs(scanSourceRawText, legs, edgeNormals, []);
+        legAdjoining = legAdjoining.map((v, idx) => v || backupAdj[idx] || "");
+      }
       if (mappingNotes.length) {
         warnings.push(...mappingNotes);
         warningsBox.textContent = warnings.join("\n");
@@ -5714,6 +6311,20 @@
       ].join(" | ");
 
       renderLegMappingTable(legs, legAdjoining, suspectLegIndices);
+      const seqWarnings = validateLegSequence(legs);
+      const blockReasons = evaluatePlotBlockReasons(
+        legs, polygonPts, activeClosureError, statedArea, plottedArea, seqWarnings
+      );
+      if (blockReasons.length && !allowOverride) {
+        setPlotBlockedBanner(blockReasons);
+        currentState.drawing = null;
+        document.getElementById("scrOutput").textContent = "";
+        drawPreview({ vertices: [], labels: [] });
+        document.getElementById("closureInfo").textContent =
+          `BLOCKED (${legs.length} legs | closure: ${activeClosureError.toFixed(3)} m | area: ${plottedArea.toFixed(2)} sq. m.)`;
+        return;
+      }
+      setPlotBlockedBanner([]);
       buildScrAndPreview();
     }
 
@@ -5725,28 +6336,42 @@
       buildScrAndPreview();
     }
 
-    function buildGroupedAdjoiningRuns(legAdjoining) {
+    function buildGroupedAdjoiningRuns(legAdjoining, edgeNormals = []) {
       const labels = normalizeAdjoiningNames(legAdjoining);
       const runs = [];
+      const edgesAreCollinear = (prevIdx, currIdx) => {
+        const a = edgeNormals[prevIdx];
+        const b = edgeNormals[currIdx];
+        if (!a || !b || !a.len || !b.len) return true;
+        const dot = (a.dx / a.len) * (b.dx / b.len) + (a.dy / a.len) * (b.dy / b.len);
+        return dot >= 0.88;
+      };
       for (let i = 0; i < labels.length; i++) {
         const last = runs[runs.length - 1];
-        // Sides that adjoin the same lot or feature carry a single plotted label.
-        if (last && last.label === labels[i]) last.indices.push(i);
-        else runs.push({ label: labels[i], indices: [i] });
+        if (
+          last &&
+          last.label === labels[i] &&
+          edgesAreCollinear(last.indices[last.indices.length - 1], i)
+        ) {
+          last.indices.push(i);
+        } else {
+          runs.push({ label: labels[i], indices: [i] });
+        }
       }
-      // The boundary closes, so a label split across the last and first side is
-      // still one run and is plotted once.
-      if (runs.length > 1 && runs[0].label === runs[runs.length - 1].label) {
+      if (
+        runs.length > 1 &&
+        runs[0].label === runs[runs.length - 1].label &&
+        edgesAreCollinear(runs[runs.length - 1].indices[runs[runs.length - 1].indices.length - 1], runs[0].indices[0])
+      ) {
         runs[0].indices = [...runs.pop().indices, ...runs[0].indices];
       }
       return runs;
     }
 
     function normalizeAdjoiningNames(legAdjoining) {
-      const normalized = legAdjoining.map((name) =>
+      return (Array.isArray(legAdjoining) ? legAdjoining : []).map((name) =>
         !name || name === UNSTATED_ADJOINING_LABEL ? "" : cleanAdjoiningName(name)
       );
-      return fillAdjoiningFromNearest(normalized);
     }
 
     function isRoadFeature(label) {
@@ -5755,9 +6380,30 @@
       );
     }
 
-    function splitAdjoiningLabelLines(label) {
+    function splitAdjoiningLabelLines(label, edgeLen = 0, height = 0) {
       const text = String(label || "").replace(/\s+/g, " ").trim();
-      return [text];
+      if (!text) return [""];
+      if (!(edgeLen > 0) || !(height > 0) || text.length <= 14) return [text];
+      const charW = Math.max(height * 0.62, 1e-6);
+      const estW = text.length * charW;
+      if (estW <= edgeLen * 0.95) return [text];
+      const targetLines = estW > edgeLen * 2.1 && text.length > 28 ? 3 : 2;
+      const maxChars = Math.max(10, Math.ceil(text.length / targetLines));
+      const words = text.split(" ");
+      const lines = [];
+      let cur = "";
+      for (const word of words) {
+        if (!cur) {
+          cur = word;
+        } else if (cur.length + 1 + word.length <= maxChars + 3 || lines.length >= targetLines - 1) {
+          cur += " " + word;
+        } else {
+          lines.push(cur);
+          cur = word;
+        }
+      }
+      if (cur) lines.push(cur);
+      return lines.length ? lines : [text];
     }
 
     function buildScrAndPreview() {
@@ -5821,8 +6467,8 @@
       const areaLabel = document.getElementById("areaInput").value.trim();
 
       const polygonPts = vertices.slice(0, legs.length);
-      const runs = buildGroupedAdjoiningRuns(legAdjoining).filter(
-        (run) => run.label !== UNSTATED_ADJOINING_LABEL
+      const runs = buildGroupedAdjoiningRuns(legAdjoining, edgeNormals).filter(
+        (run) => Boolean(run.label && run.label.trim() && run.label !== UNSTATED_ADJOINING_LABEL)
       );
       const adjoiningNames = normalizeAdjoiningNames(legAdjoining);
       const perimeter = legs.reduce((sum, leg) => sum + leg.dist, 0);
@@ -6141,7 +6787,7 @@
         const ny = lbl.outNy;
         const relX = lbl.x - lbl.anchorX;
         const relY = lbl.y - lbl.anchorY;
-        const maxAlong = Math.max(1.5 * geScale, edge.len * 0.44);
+        const maxAlong = Math.min(edge.len * 0.30, Math.max(0.8 * geScale, edge.len * 0.28));
         const along = Math.max(-maxAlong, Math.min(maxAlong, relX * tx + relY * ty));
         const cornerR = geLmb ? 0.75 * geScale : 0.15;
         const lineCount = lbl.textLines && lbl.textLines.length ? lbl.textLines.length : 1;
@@ -7291,6 +7937,15 @@
       if (field === "ns") leg.ns = leg.ns === "N" ? "S" : "N";
       else leg.ew = leg.ew === "E" ? "W" : "E";
       leg.cad = formatCadBearing(leg.ns, leg.deg, leg.min, leg.sec, leg.ew);
+      rebuildEditedTraverse();
+    }
+
+    function snapLegToClosure(index) {
+      const leg = currentState.legs[index];
+      if (!leg) return;
+      const suggestion = computeExactClosingLegSuggestion(currentState.legs, index);
+      if (!suggestion) return;
+      Object.assign(leg, suggestion);
       rebuildEditedTraverse();
     }
 

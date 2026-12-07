@@ -12,3 +12,4 @@ venv/
 # Temporary AI tool files
 .freebuff/
 .cloud-attachments/
+gemini_api_key.txt
