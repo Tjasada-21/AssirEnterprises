@@ -212,6 +212,194 @@
       border-radius: 14px;
       background: rgba(8, 16, 29, 0.42);
     }
+    .upload-zone.interactive-dropzone {
+      cursor: pointer;
+      border: 1.5px dashed var(--border-strong);
+      transition: border-color 150ms ease, background 150ms ease;
+    }
+    .upload-zone.interactive-dropzone:hover,
+    .upload-zone.interactive-dropzone.drag-over {
+      border-color: rgba(110, 231, 210, 0.65);
+      background: rgba(20, 184, 166, 0.08);
+    }
+    .upload-zone-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .upload-zone-header .field-label { margin-bottom: 0; }
+    .upload-prompt-text {
+      color: var(--muted);
+      font-size: 0.84rem;
+      margin: 0 0 10px;
+    }
+    .attached-files-list {
+      display: grid;
+      gap: 8px;
+      margin: 10px 0 12px;
+    }
+    .attached-files-list:empty { display: none; }
+    .attached-file-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 11px;
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      background: rgba(15, 24, 40, 0.82);
+      font-size: 0.82rem;
+    }
+    .attached-file-meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+    .attached-file-name {
+      color: var(--text);
+      font-weight: 600;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .attached-file-size {
+      color: var(--muted);
+      font-size: 0.74rem;
+      flex: 0 0 auto;
+    }
+    .remove-file-btn {
+      min-height: 28px;
+      padding: 3px 9px;
+      border: 1px solid rgba(248, 113, 113, 0.35);
+      border-radius: 7px;
+      background: rgba(127, 29, 29, 0.32);
+      color: #fecaca;
+      font-size: 0.75rem;
+      font-weight: 700;
+      cursor: pointer;
+      flex: 0 0 auto;
+    }
+    .remove-file-btn:hover:not(:disabled) {
+      background: rgba(185, 28, 28, 0.55);
+      border-color: rgba(248, 113, 113, 0.7);
+    }
+    .remove-file-btn:disabled,
+    .upload-zone.is-scanning .remove-file-btn,
+    .upload-zone.is-scanning #clearAttachedButton {
+      opacity: 0.4;
+      cursor: not-allowed;
+      pointer-events: none;
+      transform: none;
+      filter: none;
+    }
+    .upload-zone.interactive-dropzone.is-scanning {
+      cursor: default;
+    }
+    .upload-zone-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-top: 8px;
+    }
+    .upload-zone-actions button {
+      min-height: 36px;
+      padding: 7px 13px;
+      font-size: 0.8rem;
+    }
+    .upload-zone-actions button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+      transform: none;
+    }
+    .attached-files-list {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+      gap: 10px;
+      margin: 10px 0 12px;
+    }
+    .attached-file-item {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 8px;
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      background: rgba(15, 24, 40, 0.85);
+      font-size: 0.82rem;
+    }
+    .attached-file-preview-wrap {
+      position: relative;
+      width: 100%;
+      height: 150px;
+      border-radius: 8px;
+      overflow: hidden;
+      background: rgba(6, 12, 22, 0.9);
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: zoom-in;
+    }
+    .attached-file-thumb {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+    .attached-file-pdf-badge {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      color: #93c5fd;
+      font-weight: 700;
+      font-size: 0.95rem;
+      letter-spacing: 0.04em;
+    }
+    .attached-file-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      min-width: 0;
+    }
+    .attached-file-lightbox {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      background: rgba(2, 6, 16, 0.88);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      gap: 12px;
+      cursor: zoom-out;
+    }
+    .attached-file-lightbox[hidden] { display: none; }
+    .attached-file-lightbox img {
+      max-width: 92vw;
+      max-height: 82vh;
+      object-fit: contain;
+      border-radius: 10px;
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
+      cursor: default;
+    }
+    .attached-file-lightbox-bar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      color: #e2e8f0;
+      font-size: 0.88rem;
+    }
+
     input[type="file"] {
       display: block;
       width: 100%;
@@ -281,6 +469,10 @@
       color: var(--text);
       font: inherit;
       transition: border-color 150ms ease, box-shadow 150ms ease;
+    }
+    input[type="text"]:not([readonly]),
+    textarea#titleText {
+      text-transform: uppercase;
     }
     input[type="text"]:focus, input[type="number"]:focus, select:focus {
       border-color: rgba(110, 231, 210, 0.65);
@@ -665,6 +857,55 @@
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0.01ms !important; }
     }
+  
+    /* attached-file-card overflow fix start */
+    #attachedFilesList {
+      width: 100%;
+      max-width: 100%;
+      box-sizing: border-box;
+      grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
+    }
+    #attachedFilesList > * {
+      min-width: 0 !important;
+      max-width: 100% !important;
+      overflow: hidden !important;
+      box-sizing: border-box !important;
+    }
+    #attachedFilesList > * :has(> .remove-file-btn),
+    #attachedFilesList > *:has(> .remove-file-btn) {
+      width: 100% !important;
+      max-width: 100% !important;
+      min-width: 0 !important;
+      box-sizing: border-box !important;
+      gap: 8px !important;
+      justify-content: space-between !important;
+    }
+    #attachedFilesList > * :has(> .remove-file-btn) > *:not(.remove-file-btn) {
+      min-width: 0 !important;
+      max-width: 100% !important;
+      overflow: hidden !important;
+      text-overflow: ellipsis !important;
+      white-space: nowrap !important;
+    }
+    #attachedFilesList > * :has(> .remove-file-btn) > *:first-child {
+      flex: 1 1 0 !important;
+      text-align: left !important;
+    }
+    #attachedFilesList > * :has(> .remove-file-btn) > *:first-child > * {
+      min-width: 0 !important;
+      max-width: 100% !important;
+      overflow: hidden !important;
+      text-overflow: ellipsis !important;
+      white-space: nowrap !important;
+    }
+    #attachedFilesList > * :has(> .remove-file-btn) > *:nth-child(2):not(.remove-file-btn) {
+      flex: 0 0 auto !important;
+    }
+    #attachedFilesList .remove-file-btn {
+      flex: 0 0 auto !important;
+      white-space: nowrap !important;
+    }
+    /* attached-file-card overflow fix end */
   </style>
 </head>
 <body>
@@ -695,10 +936,20 @@
       </div>
 
       <div class="upload-layout">
-        <div class="upload-zone">
-          <label class="field-label" for="fileInput">Choose title files</label>
-          <input type="file" id="fileInput" accept="image/*,.pdf,application/pdf" multiple />
-          <span class="helper">Images and PDF pages are scanned automatically with local Vision AI + OCR verification.</span>
+        <div class="upload-zone interactive-dropzone" id="uploadDropzone" role="region" aria-label="Choose or drop title files">
+          <div class="upload-zone-header">
+            <label class="field-label" for="fileInput">Choose title files</label>
+            <span id="attachedCountBadge" class="helper" style="margin:0;">No files attached</span>
+          </div>
+          <input type="file" id="fileInput" class="sr-only" accept="image/*,.pdf,application/pdf" multiple />
+          <p class="upload-prompt-text" id="uploadPromptText">Click anywhere here or drag &amp; drop title images or PDFs. You can add more files anytime or remove mistakes before scanning.</p>
+          <div id="attachedFilesList" class="attached-files-list" aria-live="polite"></div>
+          <div class="upload-zone-actions">
+            <button type="button" class="secondary" id="addFilesButton">Choose / Add files</button>
+            <button type="button" class="primary" id="scanAttachedButton" disabled>Scan attached files</button>
+            <button type="button" class="secondary" id="clearAttachedButton" hidden>Clear all</button>
+          </div>
+          <span class="helper">Images and PDF pages are scanned with local Vision AI + OCR verification.</span>
         </div>
        
       </div>  
@@ -882,7 +1133,6 @@
       <div class="action-bar">
         <button class="primary" onclick="processTitle(true)">Parse title &amp; map legs</button>
         <button class="secondary" onclick="rebuildFromTable()">Update preview &amp; .SCR</button>
-        <button class="download" onclick="downloadScr()">Download .SCR file</button>
         <button class="download" onclick="downloadDxf()">Download .DXF file</button>
         <button class="download" onclick="downloadGeDxf()">Download GE .DXF (LMB C-1A)</button>
       </div>
@@ -961,6 +1211,8 @@
           <h3 id="scriptHeading">Ready-to-run AutoCAD .SCR script</h3>
           <div class="copy-row">
             <button type="button" class="secondary" onclick="copyScr()">Copy .SCR</button>
+            <button type="button" class="download" onclick="downloadDxf()">Download .DXF</button>
+            <button type="button" class="download" onclick="downloadGeDxf()">Download GE .DXF (LMB C-1A)</button>
             <span id="copyStatus" class="sub" role="status" aria-live="polite"></span>
           </div>
           <pre id="scrOutput" aria-label="Generated AutoCAD script"></pre>
@@ -1213,7 +1465,8 @@
         .replace(/(^|[ \t([{])\*[ \t]*([^*\r\n]*?\S)[ \t]*\*(?=$|[ \t)\]},.;:!?])/gm, "$1$2");
       t = t.replace(/---\s*(?:Page|File)\s+\d+[^-]*---/gi, "\n");
       t = t.replace(/\b((?:PCS|PSD|BSD|CSD|CCS|CAD|PLS|PSU|FLS|SWO|GSS|MSI|MSA|FPA|IGPSI|AP|AS|RS|SP|CN|VS|BS|CS|TS|NR|IL|SI))\s*-\s*\r?\n\s*(?=[A-Z]?\d)/gi, "$1-");
-      t = t.replace(/(\b(?:PCS|PSD|BSD|CSD|CCS|CAD|PLS|PSU|FLS|SWO|GSS|MSI)-[A-Z0-9-]*)[ \t]*\r?\n[ \t]*(?!\d{1,3}(?:\s*[-–—]\s*\d{1,3})+\s*(?:\||NE|NW|SE|SW|N|S|E|W|NORTH|SOUTH|EAST|WEST|NORTHEAST|NORTHWEST|SOUTHEAST|SOUTHWEST|[NS]\.?\s*\d)\b)([0-9][A-Z0-9-]*)(?=\s*[,;.\r\n]|$)/gi, "$1$2");
+      t = t.replace(/(\b(?:PCS|PSD|BSD|CSD|CCS|CAD|PLS|PSU|FLS|SWO|GSS|MSI|MSA|FPA|AP|AS|RS|SP))--+/gi, "$1-");
+      t = t.replace(/(\b(?:PCS|PSD|BSD|CSD|CCS|CAD|PLS|PSU|FLS|SWO|GSS|MSI)-[A-Z0-9-]*)[ \t]*\r?\n[ \t]*(?!\d{1,3}(?:\s*[-–—]\s*\d{1,3})+\s*(?:\||NE|NW|SE|SW|N|S|E|W|NORTH|SOUTH|EAST|WEST|NORTHEAST|NORTHWEST|SOUTHEAST|SOUTHWEST|[NS]\.?\s*\d)\b)([A-Z]?[0-9][A-Z0-9-]*)(?=\s*[,;.\r\n]|$)/gi, "$1$2");
       t = t.replace(/[`´‘’′]/g, "'");
       t = t.replace(/(\bto\s+the\s+point\s+of)\s*\r?\n\s*(beginning\b)/gi, "$1 $2");
       t = t.replace(/(\bcontaining\s+an\s+area\s+of)\s*\r?\n\s*/gi, "$1 ");
@@ -1418,7 +1671,7 @@
       const sections = [];
       const header = [
         lot ? `Lot ${lot}` : "",
-        plan ? `Plan ${plan}` : "",
+        plan ? plan : "",
         location ? `Location: ${location}` : ""
       ].filter(Boolean);
       if (header.length) sections.push(header.join(" | "));
@@ -1497,7 +1750,16 @@
       return sections.join("\n");
     }
 
-    const AI_PROOFREAD_API_URL = "http://127.0.0.1:8765/ai-proofread";
+    const _isLocalDevServer =
+      (window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost") &&
+      window.location.port &&
+      (Number(window.location.port) < 8765 || Number(window.location.port) > 8799);
+    const API_BASE =
+      (window.location.protocol === "http:" || window.location.protocol === "https:") && !_isLocalDevServer
+        ? window.location.origin
+        : "http://127.0.0.1:8765";
+
+    const AI_PROOFREAD_API_URL = `${API_BASE}/ai-proofread`;
 
     async function aiProofreadTextarea() {
       const ta = document.getElementById("titleText");
@@ -1549,12 +1811,12 @@
       processTitle(true);
     }
 
-    const SCAN_API_URL = "http://127.0.0.1:8765/scan";
-    const CORRECT_API_URL = "http://127.0.0.1:8765/correct";
-    const DEEP_READ_API_URL = "http://127.0.0.1:8765/deep-read";
-    const OLLAMA_MODELS_API_URL = "http://127.0.0.1:8765/ollama/models";
-    const GE_DXF_API_URL = "http://127.0.0.1:8765/export-ge-dxf";
-    const GE_SHEET_GEOMETRY_API_URL = "http://127.0.0.1:8765/ge-sheet-geometry";
+    const SCAN_API_URL = `${API_BASE}/scan`;
+    const CORRECT_API_URL = `${API_BASE}/correct`;
+    const DEEP_READ_API_URL = `${API_BASE}/deep-read`;
+    const OLLAMA_MODELS_API_URL = `${API_BASE}/ollama/models`;
+    const GE_DXF_API_URL = `${API_BASE}/export-ge-dxf`;
+    const GE_SHEET_GEOMETRY_API_URL = `${API_BASE}/ge-sheet-geometry`;
     let geTemplateRequestSeq = 0;
     let geTemplateGeometryCache = { key: "", geometry: null };
     const DEFAULT_VISION_MODEL = "auto";
@@ -2726,7 +2988,7 @@
         const isAutoManaged = !current || current === input.dataset.autoValue || current === defaults[id];
         if (!isAutoManaged) continue;
         if (value) {
-          input.value = String(value).trim();
+          input.value = String(value).trim().toUpperCase();
           input.dataset.autoValue = input.value;
         } else if (id === "geBarangay" || id === "geMunicipality" || id === "geProvince" || id === "geUrbanCode") {
           input.value = "";
@@ -2889,22 +3151,298 @@
     }
 
     const fileInput = document.getElementById("fileInput");
-    fileInput.addEventListener("change", async () => {
-      const files = Array.from(fileInput.files || []);
-      if (!files.length) return;
+    const uploadDropzone = document.getElementById("uploadDropzone");
+    const attachedFilesList = document.getElementById("attachedFilesList");
+    const attachedCountBadge = document.getElementById("attachedCountBadge");
+    const addFilesButton = document.getElementById("addFilesButton");
+    const scanAttachedButton = document.getElementById("scanAttachedButton");
+    const clearAttachedButton = document.getElementById("clearAttachedButton");
+    let attachedTitleFiles = [];
+    let isScanningAttached = false;
+
+    function formatFileSize(bytes) {
+      if (!Number.isFinite(bytes) || bytes < 1024) return `${Math.max(0, bytes || 0)} B`;
+      if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+      return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+    }
+
+    function openTitleFilePicker() {
+      if (isScanningAttached || !fileInput) return;
+      fileInput.value = "";
+      fileInput.click();
+    }
+
+    const attachedFilePreviewUrls = new WeakMap();
+
+    function getAttachedPreviewUrl(file) {
+      let url = attachedFilePreviewUrls.get(file);
+      if (!url) {
+        url = URL.createObjectURL(file);
+        attachedFilePreviewUrls.set(file, url);
+      }
+      return url;
+    }
+
+    function revokeAttachedPreviewUrl(file) {
+      if (!file) return;
+      const url = attachedFilePreviewUrls.get(file);
+      if (url) {
+        URL.revokeObjectURL(url);
+        attachedFilePreviewUrls.delete(file);
+      }
+    }
+
+    function openAttachedImageLightbox(file) {
+      let modal = document.getElementById("attachedFileLightbox");
+      if (!modal) {
+        modal = document.createElement("div");
+        modal.id = "attachedFileLightbox";
+        modal.className = "attached-file-lightbox";
+        modal.hidden = true;
+        modal.innerHTML =
+          '<img id="attachedLightboxImg" alt="Attached title preview" />' +
+          '<div class="attached-file-lightbox-bar">' +
+            '<span id="attachedLightboxCaption"></span>' +
+            '<button type="button" class="secondary" id="attachedLightboxClose">Close</button>' +
+          '</div>';
+        modal.addEventListener("click", (event) => {
+          if (event.target === modal || event.target.id === "attachedLightboxClose") {
+            modal.hidden = true;
+          }
+        });
+        document.addEventListener("keydown", (event) => {
+          if (event.key === "Escape" && !modal.hidden) modal.hidden = true;
+        });
+        document.body.appendChild(modal);
+      }
+      const img = document.getElementById("attachedLightboxImg");
+      const cap = document.getElementById("attachedLightboxCaption");
+      if (img) img.src = getAttachedPreviewUrl(file);
+      if (cap) cap.textContent = `${file.name} (${formatFileSize(file.size)})`;
+      modal.hidden = false;
+    }
+
+    function renderAttachedFiles() {
+      if (!attachedFilesList) return;
+      if (uploadDropzone) uploadDropzone.classList.toggle("is-scanning", isScanningAttached);
+      attachedFilesList.replaceChildren();
+      const count = attachedTitleFiles.length;
+      if (attachedCountBadge) {
+        attachedCountBadge.textContent = count
+          ? `${count} file${count === 1 ? "" : "s"} attached ? click area to add more`
+          : "No files attached";
+      }
+      if (scanAttachedButton) {
+        scanAttachedButton.disabled = count === 0 || isScanningAttached;
+        scanAttachedButton.textContent = isScanningAttached
+          ? "Scanning..."
+          : count > 1
+            ? `Scan ${count} attached files`
+            : "Scan attached files";
+      }
+      if (clearAttachedButton) {
+        clearAttachedButton.hidden = count === 0;
+        clearAttachedButton.disabled = isScanningAttached;
+        clearAttachedButton.setAttribute("aria-disabled", String(isScanningAttached));
+      }
+      if (addFilesButton) {
+        addFilesButton.disabled = isScanningAttached;
+      }
+
+      attachedTitleFiles.forEach((file, index) => {
+        const row = document.createElement("div");
+        row.className = "attached-file-item";
+
+        const isImage = (file.type || "").startsWith("image/") || /\.(png|jpe?g|webp|bmp|gif|tiff?)$/i.test(file.name || "");
+        const previewWrap = document.createElement("div");
+        previewWrap.className = "attached-file-preview-wrap";
+        if (isImage) {
+          const thumb = document.createElement("img");
+          thumb.className = "attached-file-thumb";
+          thumb.src = getAttachedPreviewUrl(file);
+          thumb.alt = file.name;
+          thumb.title = "Click to view full image";
+          previewWrap.appendChild(thumb);
+          previewWrap.addEventListener("click", (event) => {
+            event.stopPropagation();
+            openAttachedImageLightbox(file);
+          });
+        } else {
+          previewWrap.style.cursor = "default";
+          const badge = document.createElement("div");
+          badge.className = "attached-file-pdf-badge";
+          badge.textContent = "PDF DOCUMENT";
+          previewWrap.appendChild(badge);
+          previewWrap.addEventListener("click", (event) => event.stopPropagation());
+        }
+
+        const footer = document.createElement("div");
+        footer.className = "attached-file-footer";
+
+        const meta = document.createElement("div");
+        meta.className = "attached-file-meta";
+        const nameSpan = document.createElement("span");
+        nameSpan.className = "attached-file-name";
+        nameSpan.textContent = file.name;
+        nameSpan.title = file.name;
+        const sizeSpan = document.createElement("span");
+        sizeSpan.className = "attached-file-size";
+        sizeSpan.textContent = formatFileSize(file.size);
+        meta.append(nameSpan, sizeSpan);
+
+        const removeBtn = document.createElement("button");
+        removeBtn.type = "button";
+        removeBtn.className = "remove-file-btn";
+        removeBtn.textContent = "Remove";
+        removeBtn.disabled = isScanningAttached;
+        removeBtn.setAttribute("aria-disabled", String(isScanningAttached));
+        removeBtn.setAttribute("aria-label", `Remove ${file.name}`);
+        removeBtn.addEventListener("click", (event) => {
+          event.stopPropagation();
+          removeAttachedFile(index);
+        });
+
+        footer.append(meta, removeBtn);
+        row.append(previewWrap, footer);
+        attachedFilesList.appendChild(row);
+      });
+    }
+
+    function addAttachedFiles(incomingFiles) {
+      const list = Array.from(incomingFiles || []).filter((file) => {
+        const lower = (file.name || "").toLowerCase();
+        return (
+          (file.type || "").startsWith("image/") ||
+          file.type === "application/pdf" ||
+          lower.endsWith(".pdf")
+        );
+      });
+      if (!list.length) return;
+      let added = 0;
+      for (const file of list) {
+        const duplicate = attachedTitleFiles.some(
+          (existing) =>
+            existing.name === file.name &&
+            existing.size === file.size &&
+            existing.lastModified === file.lastModified
+        );
+        if (!duplicate) {
+          attachedTitleFiles.push(file);
+          added++;
+        }
+      }
+      renderAttachedFiles();
+    // Architectural / CAD ALL-CAPS enforcement on all editable text inputs (even with Caps Lock off)
+    document.addEventListener("input", (event) => {
+      const el = event.target;
+      const isEditableText = el instanceof HTMLInputElement && el.type === "text";
+      const isTechDesc = el instanceof HTMLTextAreaElement && el.id === "titleText";
+      if ((!isEditableText && !isTechDesc) || el.readOnly || el.disabled) return;
+      const upper = el.value.toUpperCase();
+      if (el.value !== upper) {
+        const start = el.selectionStart;
+        const end = el.selectionEnd;
+        el.value = upper;
+        if (start !== null && end !== null) {
+          el.setSelectionRange(start, end);
+        }
+      }
+    }, true);
 
       const status = document.getElementById("ocrStatus");
+      if (status && added > 0) {
+        status.textContent =
+          `${attachedTitleFiles.length} file(s) attached. Click the upload area to add more, remove any mistakes, or click "Scan attached files".`;
+      }
+    }
+
+    function removeAttachedFile(index) {
+      if (isScanningAttached) return;
+      const removed = attachedTitleFiles.splice(index, 1)[0];
+      revokeAttachedPreviewUrl(removed);
+      renderAttachedFiles();
+      const status = document.getElementById("ocrStatus");
+      if (status && removed) {
+        status.textContent = attachedTitleFiles.length
+          ? `Removed ${removed.name}. ${attachedTitleFiles.length} file(s) remaining.`
+          : `Removed ${removed.name}. No files attached.`;
+      }
+    }
+
+    function clearAttachedFiles() {
+      if (isScanningAttached) return;
+      attachedTitleFiles.forEach(revokeAttachedPreviewUrl);
+      attachedTitleFiles = [];
+      renderAttachedFiles();
+      const status = document.getElementById("ocrStatus");
+      if (status) status.textContent = "Cleared attached files.";
+    }
+
+    async function scanAttachedTitleFiles() {
+      if (isScanningAttached || !attachedTitleFiles.length) return;
+      const status = document.getElementById("ocrStatus");
+      isScanningAttached = true;
       fileInput.disabled = true;
+      renderAttachedFiles();
       try {
-        await handleTitleFiles(files, status);
+        await handleTitleFiles(attachedTitleFiles.slice(), status);
       } catch (error) {
         console.error(error);
-        status.textContent = "Error scanning selected files: " + error.message;
+        if (status) status.textContent = "Error scanning selected files: " + error.message;
       } finally {
+        isScanningAttached = false;
         fileInput.disabled = false;
         fileInput.value = "";
+        renderAttachedFiles();
       }
+    }
+
+    if (uploadDropzone) {
+      uploadDropzone.addEventListener("click", (event) => {
+        if (event.target.closest("button") || event.target.closest("label") || event.target.closest(".attached-file-item")) return;
+        openTitleFilePicker();
+      });
+      uploadDropzone.addEventListener("dragover", (event) => {
+        event.preventDefault();
+        if (!isScanningAttached) uploadDropzone.classList.add("drag-over");
+      });
+      uploadDropzone.addEventListener("dragleave", (event) => {
+        if (!uploadDropzone.contains(event.relatedTarget)) {
+          uploadDropzone.classList.remove("drag-over");
+        }
+      });
+      uploadDropzone.addEventListener("drop", (event) => {
+        event.preventDefault();
+        uploadDropzone.classList.remove("drag-over");
+        if (!isScanningAttached && event.dataTransfer && event.dataTransfer.files) {
+          addAttachedFiles(event.dataTransfer.files);
+        }
+      });
+    }
+    if (addFilesButton) {
+      addFilesButton.addEventListener("click", (event) => {
+        event.stopPropagation();
+        openTitleFilePicker();
+      });
+    }
+    if (scanAttachedButton) {
+      scanAttachedButton.addEventListener("click", (event) => {
+        event.stopPropagation();
+        scanAttachedTitleFiles();
+      });
+    }
+    if (clearAttachedButton) {
+      clearAttachedButton.addEventListener("click", (event) => {
+        event.stopPropagation();
+        clearAttachedFiles();
+      });
+    }
+    fileInput.addEventListener("change", () => {
+      const files = Array.from(fileInput.files || []);
+      fileInput.value = "";
+      if (files.length) addAttachedFiles(files);
     });
+    renderAttachedFiles();
 
     function formatCadBearing(ns, deg, min, sec, ew) {
       // An adjusted bearing can round to 60", and 60" is not a valid AutoCAD
@@ -3024,6 +3562,7 @@
       if (String(rawSegment || "").trim().toUpperCase() === UNSTATED_ADJOINING_LABEL) {
         return UNSTATED_ADJOINING_LABEL;
       }
+      if (isBareCompassDirection(rawSegment)) return "";
       const planRefPattern = /\b(?:LRA\s+)?(?:PCS|PSD|PSU|PSA|PLS|CAD|LRC|FLS|CSD|BSD|GSS|MSI)(?:\.\s*|\s*[-\u2013\u2014]\s*|\s+)(?=[A-Z]?\d)[A-Z0-9]+(?:[-/][A-Z0-9]+)*/gi;
       const digitConfusables = {
         O: "0", o: "0", Q: "0", q: "0", I: "1", l: "1",
@@ -3073,10 +3612,10 @@
       const combined = [
         correctAdjoiningWords(lotName),
         ...roadNames.map((name) => correctAdjoiningWords(name)),
-        ...planPhrases.map((phrase) => correctAdjoiningWords(phrase)),
         ...orderedPlanRefs
       ].filter(Boolean).join(" ");
-      return combined;
+      const { primary: unmerged } = splitGluedWaterwayAndRoad(combined);
+      return formatDrawing3BoundaryLabel(unmerged);
     }
 
     const COMPASS_DIRECTION_PATTERN =
@@ -4327,10 +4866,61 @@
     // label in the drawing, so every boundary line is annotated.
     const UNSTATED_ADJOINING_LABEL = "ADJOINING LOT";
 
+    function healBoundaryChainOcr(lineSpec, nLegs) {
+      if (!lineSpec || nLegs < 3) return lineSpec;
+      const parts = String(lineSpec).split(/(\s*(?:,|&|\/|\band\b)\s*)/i);
+      return parts.map((part, idx) => {
+        if (idx % 2 === 1) return part;
+        const rawNums = part.match(/\d+/g) || [];
+        if (rawNums.length < 3) return part;
+        const fixed = rawNums.map(Number);
+        for (let i = 1; i < fixed.length - 1; i++) {
+          const prevV = fixed[i - 1];
+          const nextV = fixed[i + 1];
+          if (!(prevV >= 1 && prevV <= nLegs && nextV >= 1 && nextV <= nLegs)) continue;
+          const expFwd = (prevV % nLegs) + 1;
+          if (nextV === (expFwd % nLegs) + 1 && fixed[i] !== expFwd) {
+            fixed[i] = expFwd;
+            continue;
+          }
+          const expBwd = ((prevV - 2 + nLegs) % nLegs) + 1;
+          if (nextV === ((expBwd - 2 + nLegs) % nLegs) + 1 && fixed[i] !== expBwd) {
+            fixed[i] = expBwd;
+          }
+        }
+        if (fixed[1] >= 1 && fixed[1] <= nLegs && fixed[2] >= 1 && fixed[2] <= nLegs) {
+          if (fixed[2] === (fixed[1] % nLegs) + 1 && !(fixed[0] >= 1 && fixed[0] <= nLegs)) {
+            fixed[0] = ((fixed[1] - 2 + nLegs) % nLegs) + 1;
+          }
+        }
+        const last = fixed.length - 1;
+        if (fixed[last - 1] >= 1 && fixed[last - 1] <= nLegs && fixed[last - 2] >= 1 && fixed[last - 2] <= nLegs) {
+          if (fixed[last - 1] === (fixed[last - 2] % nLegs) + 1 && !(fixed[last] >= 1 && fixed[last] <= nLegs)) {
+            fixed[last] = (fixed[last - 1] % nLegs) + 1;
+          }
+        }
+        return fixed.join("-");
+      }).join("");
+    }
+
+    function shouldBlockOrphanBoundaryJoin(prevRow, nextLine) {
+      const prevClean = String(prevRow || "").trim();
+      const nextClean = String(nextLine || "").trim();
+      if (!prevClean || !nextClean) return false;
+      if (/\b(?:RIVER|CREEK|BROOK|ESTERO|CANAL)\s*[.,;]*$/i.test(prevClean)) {
+        if (/^(?:ROAD|STREET|ALLEY|HIGHWAY|LOT\s+[A-Z0-9-]+)\b/i.test(nextClean)) return true;
+      }
+      if (/(?:\bCADASTRE|\b(?:PSD|PCS|CSD|BSD|CAD|PLS|PSU)-[A-Z0-9-]{4,})\s*[.,;]*$/i.test(prevClean)) {
+        if (/^(?:ROAD|STREET|ALLEY|HIGHWAY|CREEK|RIVER|CANAL)[.,;\s]*$/i.test(nextClean)) return true;
+      }
+      return false;
+    }
+
     function parseBoundaryLineChains(lineSpec, nLegs) {
       const indices = [];
       if (!lineSpec || !nLegs) return indices;
-      const chains = String(lineSpec).split(/\s*(?:,|&|\/|\band\b)\s*/i);
+      const healedSpec = healBoundaryChainOcr(lineSpec, nLegs);
+      const chains = String(healedSpec).split(/\s*(?:,|&|\/|\band\b)\s*/i);
       for (const chain of chains) {
         const nums = (chain.match(/\d+/g) || [])
           .map(Number)
@@ -4380,48 +4970,133 @@
         /\bBOUNDARIES\s*:\s*([\s\S]*?)(?=\bTIE\s+POINT\s*:|\b(?:LINES?|CORNERS?|FROM\s*\|?\s*TO)\s*\|?\s*BEARINGS?\b|\b(?:BEGINNING|COMMENCING|STARTING)\s+AT\b|\bAREA\s*[:=]|$)/i
       );
       if (!bndMatch) return found;
-      const dirPat = "(?:NORTHEASTERLY|NORTHWESTERLY|SOUTHEASTERLY|SOUTHWESTERLY|NORTHEAST|NORTHWEST|SOUTHEAST|SOUTHWEST|NORTH\\s*[- ]?\\s*EAST|NORTH\\s*[- ]?\\s*WEST|SOUTH\\s*[- ]?\\s*EAST|SOUTH\\s*[- ]?\\s*WEST|NORTH|SOUTH|EAST|WEST|N\\.?\\s*E\\.?|N\\.?\\s*W\\.?|S\\.?\\s*E\\.?|S\\.?\\s*W\\.?|N|S|E|W|ADJ)";
+      const dirPat = "(?:NORTHEASTERLY|NORTHWESTERLY|SOUTHEASTERLY|SOUTHWESTERLY|NORTHEAST|NORTHWEST|SOUTHEAST|SOUTHWEST|NORTH\\s*[- ]?\\s*EAST|NORTH\\s*[- ]?\\s*WEST|SOUTH\\s*[- ]?\\s*EAST|SOUTH\\s*[- ]?\\s*WEST|NORTHERLY|SOUTHERLY|EASTERLY|WESTERLY|NORTH|SOUTH|EAST|WEST|N\\.?\\s*E\\.?|N\\.?\\s*W\\.?|S\\.?\\s*E\\.?|S\\.?\\s*W\\.?|N|S|E|W|ADJ)";
       const dirSep = "(?:\\s*,\\s*(?:&|and|\\/)\\s*|\\s*(?:,|&|\\/|and)\\s*)";
       const splitRe = new RegExp(
         `[ \\t]+(?=(?:LINES?\\s+)?\\d{1,3}(?:\\s*[-–—]\\s*\\d{1,3})+\\s*\\|?\\s*${dirPat}\\b)`,
         "gi"
       );
       const block = bndMatch[1]
-        .replace(/(\b(?:PCS|PSD|BSD|CSD|CCS|CAD|PLS|PSU|FLS|SWO|GSS|MSI)-[A-Z0-9-]*)[ \t]*\r?\n[ \t]*(?!\d{1,3}(?:\s*[-–—]\s*\d{1,3})+(?:\s|\|))([0-9][A-Z0-9-]*)(?=\s*[,;.\r\n]|$)/gi, "$1$2")
+        .replace(/(\b(?:PCS|PSD|BSD|CSD|CCS|CAD|PLS|PSU|FLS|SWO|GSS|MSI)-[A-Z0-9-]*)[ \t]*\r?\n[ \t]*(?!\d{1,3}(?:\s*[-–—]\s*\d{1,3})+(?:\s|\|))([A-Z]?[0-9][A-Z0-9-]*)(?=\s*[,;.\r\n]|$)/gi, "$1$2")
         .replace(splitRe, "\n");
       const strictRowStartRe = /^(?:(?:LINES?|CORNERS?|COR\.?|PT\.?)\s*)?\d{1,3}(?:\s*(?:[-–—]|to)\s*\d{1,3})+(?=\s|\||$)/i;
-      const rows = [];
+      const rowRe = /^(?:(?:LINES?|CORNERS?|COR\.?|PT\.?)\s*)?(\d{1,3}(?:\s*(?:[-–—]|to)\s*\d{1,3})+)(?=\s|\||$)\s*\|?\s*(.*)$/i;
+      const dirPrefixRe = new RegExp(`^(?:${dirPat}\\.?(?:${dirSep}${dirPat}\\.?)*)\\s+(.+)$`, "i");
+
+      const cleanedLines = [];
       for (const rawLine of block.split(/\r?\n/)) {
         let ln = rawLine.trim();
         if (ln.startsWith("|")) ln = ln.slice(1).trim();
         if (ln.endsWith("|")) ln = ln.slice(0, -1).trim();
-        if (!ln || /^(?:LINE|DIRECTION|ADJOINING\s+LOT(?:\(S\)|S)?|LINES?\s+DIRECTION(?:\s+ADJOINING\s+LOT(?:\(S\)|S)?)?|[-:\s|]+)$/i.test(ln)) continue;
+        if (!ln || /^(?:LINE|LINES|DIRECTION|DIRECTIONS|ADJOINING\s+LOT(?:\(S\)|S)?|LINES?\s+DIRECTIONS?(?:\s+ADJOINING\s+LOT(?:\(S\)|S)?)?|[-:\s|]+)$/i.test(ln)) continue;
+        cleanedLines.push(ln);
+      }
+
+      const overflowQueue = [];
+      const assignSplit = (ptsSpec, rawAdj) => {
+        const { primary, overflow } = splitGluedWaterwayAndRoad(rawAdj);
+        const idxs = parseBoundaryLineChains(ptsSpec, nLegs);
+        const cleanedPrimary = cleanAdjoiningName(primary);
+        if (cleanedPrimary && !/^[0-9-]+$/.test(cleanedPrimary) && !isBareCompassDirection(cleanedPrimary)) {
+          for (const idx of idxs) {
+            found.set(idx, cleanedPrimary);
+          }
+        }
+        if (overflow && idxs.length) {
+          const cleanedOverflow = cleanAdjoiningName(overflow);
+          if (cleanedOverflow && !isBareCompassDirection(cleanedOverflow)) {
+            overflowQueue.push({ lastIdx: idxs[idxs.length - 1], label: cleanedOverflow });
+          }
+        }
+      };
+
+      const flushOverflow = () => {
+        for (const item of overflowQueue) {
+          let cursor = (item.lastIdx + 1) % nLegs;
+          let steps = 0;
+          while (!found.has(cursor) && steps < nLegs) {
+            found.set(cursor, item.label);
+            cursor = (cursor + 1) % nLegs;
+            steps++;
+          }
+        }
+      };
+
+      const ptOnly = [];
+      const adjOnly = [];
+      for (const ln of cleanedLines) {
+        const rm = ln.match(rowRe);
+        if (rm && !rm[2].trim()) {
+          ptOnly.push(rm[1].trim().replace(/\s*(?:[-–—]|to)\s*/gi, "-"));
+        } else if (isBareCompassDirection(ln)) {
+          continue;
+        } else if (!rm) {
+          if (
+            adjOnly.length &&
+            !shouldBlockOrphanBoundaryJoin(adjOnly[adjOnly.length - 1], ln) &&
+            (ln.startsWith("(") ||
+              (/^(?:RIGHT\s+OF\s+WAY|ROW|PSD|PCS|CSD|BSD|CAD|LRA|\d)/i.test(ln) &&
+                !/^(?:LOT|ROAD|STREET|ALLEY|CREEK|CANAL|RIVER|PORTION|PROPERTY|BARANGAY|PROVINCIAL|NATIONAL|MUNICIPAL)\b/i.test(ln)))
+          ) {
+            adjOnly[adjOnly.length - 1] += " " + ln;
+          } else {
+            adjOnly.push(ln);
+          }
+        }
+      }
+      if (ptOnly.length >= 3 && ptOnly.length === adjOnly.length) {
+        for (let k = 0; k < ptOnly.length; k++) {
+          assignSplit(ptOnly[k], adjOnly[k]);
+        }
+        flushOverflow();
+        if (found.size) return found;
+      }
+
+      const rows = [];
+      for (const ln of cleanedLines) {
         if (strictRowStartRe.test(ln)) {
           rows.push(ln);
         } else if (rows.length) {
+          if (shouldBlockOrphanBoundaryJoin(rows[rows.length - 1], ln)) {
+            const prevRm = rows[rows.length - 1].match(rowRe);
+            if (prevRm) {
+              const prevIdxs = parseBoundaryLineChains(
+                prevRm[1].trim().replace(/\s*(?:[-–—]|to)\s*/gi, "-"),
+                nLegs
+              );
+              const cleanedOrphan = cleanAdjoiningName(ln);
+              if (prevIdxs.length && cleanedOrphan && !isBareCompassDirection(cleanedOrphan)) {
+                overflowQueue.push({ lastIdx: prevIdxs[prevIdxs.length - 1], label: cleanedOrphan });
+              }
+            }
+            continue;
+          }
           rows[rows.length - 1] += " " + ln;
         }
       }
-      const rowRe = /^(?:(?:LINES?|CORNERS?|COR\.?|PT\.?)\s*)?(\d{1,3}(?:\s*(?:[-–—]|to)\s*\d{1,3})+)(?=\s|\||$)\s*\|?\s*(.*)$/i;
-      const dirPrefixRe = new RegExp(`^(?:${dirPat}\\.?(?:${dirSep}${dirPat}\\.?)*)\\s+(.+)$`, "i");
       for (const row of rows) {
         const rm = row.match(rowRe);
         if (!rm) continue;
         const ptsSpec = rm[1].trim().replace(/\s*(?:[-–—]|to)\s*/gi, "-");
         const body = rm[2].trim();
+        if (!body || isBareCompassDirection(body)) continue;
         const cols = body.split("|").map((p) => p.trim()).filter(Boolean);
         let adjRaw = cols.length >= 2 ? cols.slice(1).join(" ") : "";
         if (!adjRaw) {
           const dm = body.match(dirPrefixRe);
-          adjRaw = dm ? dm[1] : body;
+          if (dm) {
+            adjRaw = dm[1];
+          } else if (isBareCompassDirection(body)) {
+            continue;
+          } else {
+            adjRaw = body;
+          }
         }
         adjRaw = adjRaw.replace(/\bADJOINING\s+LOT(?:\(S\)|S)?\b/gi, " ").trim();
-        const cleaned = cleanAdjoiningName(adjRaw);
-        if (!cleaned || /^[0-9-]+$/.test(cleaned)) continue;
-        for (const idx of parseBoundaryLineChains(ptsSpec, nLegs)) {
-          found.set(idx, cleaned);
-        }
+        if (!adjRaw || isBareCompassDirection(adjRaw)) continue;
+        assignSplit(ptsSpec, adjRaw);
       }
+      flushOverflow();
       return found;
     }
 
@@ -6115,7 +6790,16 @@
 
     function processTitle(autoSyncFields = true) {
       if (autoSyncFields) resetPreviewView();
-      const raw = document.getElementById("titleText").value;
+      const titleTa = document.getElementById("titleText");
+      if (titleTa && titleTa.value !== titleTa.value.toUpperCase()) {
+        const s = titleTa.selectionStart;
+        const e = titleTa.selectionEnd;
+        titleTa.value = titleTa.value.toUpperCase();
+        if (document.activeElement === titleTa && s !== null && e !== null) {
+          titleTa.setSelectionRange(s, e);
+        }
+      }
+      const raw = titleTa ? titleTa.value : "";
       const liveEncumbrances = parseEncumbrancesClient(raw + "\n" + scanSourceRawText);
       if (liveEncumbrances.length || !scannedEncumbrances.length) {
         renderEncumbrances(liveEncumbrances);
@@ -6339,19 +7023,20 @@
     function buildGroupedAdjoiningRuns(legAdjoining, edgeNormals = []) {
       const labels = normalizeAdjoiningNames(legAdjoining);
       const runs = [];
-      const edgesAreCollinear = (prevIdx, currIdx) => {
+      const edgesCanGroup = (prevIdx, currIdx, labelText) => {
         const a = edgeNormals[prevIdx];
         const b = edgeNormals[currIdx];
         if (!a || !b || !a.len || !b.len) return true;
         const dot = (a.dx / a.len) * (b.dx / b.len) + (a.dy / a.len) * (b.dy / b.len);
-        return dot >= 0.88;
+        // Road corridors miter cleanly across bends up to 60 deg; lot boundaries stay grouped up to ~28 deg.
+        return dot >= (isRoadFeature(labelText) ? 0.50 : 0.88);
       };
       for (let i = 0; i < labels.length; i++) {
         const last = runs[runs.length - 1];
         if (
           last &&
           last.label === labels[i] &&
-          edgesAreCollinear(last.indices[last.indices.length - 1], i)
+          edgesCanGroup(last.indices[last.indices.length - 1], i, labels[i])
         ) {
           last.indices.push(i);
         } else {
@@ -6361,7 +7046,11 @@
       if (
         runs.length > 1 &&
         runs[0].label === runs[runs.length - 1].label &&
-        edgesAreCollinear(runs[runs.length - 1].indices[runs[runs.length - 1].indices.length - 1], runs[0].indices[0])
+        edgesCanGroup(
+          runs[runs.length - 1].indices[runs[runs.length - 1].indices.length - 1],
+          runs[0].indices[0],
+          runs[0].label
+        )
       ) {
         runs[0].indices = [...runs.pop().indices, ...runs[0].indices];
       }
@@ -6369,15 +7058,212 @@
     }
 
     function normalizeAdjoiningNames(legAdjoining) {
-      return (Array.isArray(legAdjoining) ? legAdjoining : []).map((name) =>
-        !name || name === UNSTATED_ADJOINING_LABEL ? "" : cleanAdjoiningName(name)
+      return (Array.isArray(legAdjoining) ? legAdjoining : []).map((name) => {
+        if (!name || name === UNSTATED_ADJOINING_LABEL) return "";
+        return formatDrawing3BoundaryLabel(cleanAdjoiningName(name));
+      });
+    }
+
+    function isBareCompassDirection(raw) {
+      const s = String(raw || "").replace(/\s+/g, " ").replace(/^[\s,;.:|-]+|[\s,;.:|-]+$/g, "");
+      return Boolean(
+        s &&
+        /^(?:(?:ON\s+THE\s+)?(?:NORTH(?:EAST|WEST)?(?:ERLY|WARD)?|SOUTH(?:EAST|WEST)?(?:ERLY|WARD)?|EAST(?:ERLY|WARD)?|WEST(?:ERLY|WARD)?|N\.?\s*E\.?|N\.?\s*W\.?|S\.?\s*E\.?|S\.?\s*W\.?|N\.?|S\.?|E\.?|W\.?|ADJ\.?|BY)(?:\s*(?:,|&|\/|AND)\s*)?)+$/i.test(s)
       );
     }
 
-    function isRoadFeature(label) {
-      return /\b(?:ROAD|STREET|ALLEY|CREEK|CANAL|RIVER|HIGHWAY|LANE|AVENUE)\b/i.test(
-        String(label || "")
+    function formatDrawing3BoundaryLabel(raw) {
+      let s = String(raw || "").trim();
+      if (!s) return "";
+      if (typeof UNSTATED_ADJOINING_LABEL !== "undefined" && s.toUpperCase() === UNSTATED_ADJOINING_LABEL) {
+        return "";
+      }
+      if (isBareCompassDirection(s)) return "";
+      s = s.toUpperCase();
+      s = s.replace(/^\s*(?:ADJOINING\s+LOT(?:\(S\)|S)?|BOUNDARIES?)\s*[:|-]?\s*/, "");
+      s = s.replace(
+        /^\s*(?:ON\s+THE\s+)?(?:NORTH(?:EAST|WEST)?(?:ERLY|WARD)?|SOUTH(?:EAST|WEST)?(?:ERLY|WARD)?|EAST(?:ERLY|WARD)?|WEST(?:ERLY|WARD)?|N\.?\s*E\.?|N\.?\s*W\.?|S\.?\s*E\.?|S\.?\s*W\.?|ADJ\.?)(?:\s*(?:,|&|\/|AND)\s*(?:NORTH(?:EAST|WEST)?(?:ERLY|WARD)?|SOUTH(?:EAST|WEST)?(?:ERLY|WARD)?|EAST(?:ERLY|WARD)?|WEST(?:ERLY|WARD)?|N\.?\s*E\.?|N\.?\s*W\.?|S\.?\s*E\.?|S\.?\s*W\.?))*\s*(?:,?\s*ALONG\s+LINES?\s+\d+(?:\s*[-–—]\s*\d+)*\s*)?(?:BY\s+)?/,
+        ""
       );
+      s = s.replace(/^\s*(?:ALONG\s+)?LINES?\s+\d+(?:\s*[-–—]\s*\d+)*\s*(?:BY\s+)?/, "");
+      s = s.replace(/^\s*BY\s+/, "");
+      if (isBareCompassDirection(s)) return "";
+      // Strip parenthetical owner names, keep (LRA) and (RIGHT OF WAY ... M. WIDE) / road descriptors
+      s = s.replace(/\s*\(([^)]+)\)/g, (_m, inner) => {
+        const t = String(inner || "").trim();
+        if (/\b(?:LRA|ROW|ROAD|RIGHT\s+OF\s+WAY|WIDE|ALLEY|CREEK|CANAL|PSD|PCS|CSD|BSD|CAD|PLS|PSU)\b/i.test(t)) {
+          return ` (${t})`;
+        }
+        return " ";
+      });
+      // Strip boilerplate "OF (THE) SUBDIVISION PLAN" so the PSD/PCS/CAD code follows the lot directly
+      s = s.replace(/,?\s*\b(?:OF\s+(?:THE\s+)?)?(?:(?:CONSOLIDATION[\s\/-]+)?SUBDIVISION|CONSOLIDATION|RELOCATION|SURVEY|CADASTRAL)\s+PLAN(?:\s+NO\.?)?\s*[:#-]?\s*/gi, " ");
+      s = s.replace(/,?\s*\b(?:OF\s+(?:THE\s+)?)?PLAN(?:\s+NO\.?)?\s*[:#-]?\s*(?=(?:(?:\(LRA\)|LRA|\(LRC\)|LRC)\s*)?(?:PCS|PSD|BSD|CSD|CCS|CAD|PLS|PSU|FLS|SWO|GSS|MSI|MSA|FPA|AP|AS|RS|SP)[\s-]*[A-Z]?\d)/gi, " ");
+      // Drawing3.txt style: spaces only, no commas/semicolons/pipes
+      s = s.replace(/[,;|]+/g, " ");
+      // Normalize accidental spacing around plan prefixes
+      s = s.replace(/\b(PCS|PSD|BSD|CSD|CCS|CAD|PLS|PSU|FLS|SWO|GSS|MSI|MSA|FPA|AP|AS|RS|SP)\s*-\s*/g, "$1-");
+      // Separate glued lot+plan tokens (e.g. "LOT 12540-DPSD-4A-001260" -> "LOT 12540-D PSD-4A-001260")
+      s = s.replace(/([A-Z0-9])((?:PCS|PSD|BSD|CSD|CCS|CAD|PLS|PSU|FLS|SWO|GSS|MSI|MSA|FPA|AP|AS|RS|SP)-[0-9A-Z])/g, "$1 $2");
+      s = s.replace(/\s+/g, " ").trim();
+      s = s.replace(/[.\-:,;]+$/, "").trim();
+      if (!s || isBareCompassDirection(s)) return "";
+      return s;
+    }
+
+    function selectFourSideBoundaryLabels(legs, edgeNormals, adjoiningNames) {
+      // Group parcel boundary edges into at most 4 principal outer sides (matching Drawing3.txt):
+      // the longest edge establishes Face 0, splitting outward normals into 4 orthogonal 90-deg faces.
+      // Each face gets at most ONE single-line label aligned to the longest edge carrying its assigned lot/road.
+      const n = Array.isArray(legs) ? legs.length : 0;
+      if (n < 3 || !Array.isArray(edgeNormals) || edgeNormals.length !== n) return [];
+
+      let domIdx = 0;
+      for (let i = 1; i < n; i++) {
+        if (edgeNormals[i].len > edgeNormals[domIdx].len) domIdx = i;
+      }
+      const baseAng = Math.atan2(edgeNormals[domIdx].ny, edgeNormals[domIdx].nx);
+      const twoPi = Math.PI * 2;
+      const buckets = [[], [], [], []];
+
+      for (let i = 0; i < n; i++) {
+        const label = formatDrawing3BoundaryLabel(adjoiningNames[i]);
+        if (!label) continue;
+        const ang = Math.atan2(edgeNormals[i].ny, edgeNormals[i].nx);
+        const rel = (((ang - baseAng + Math.PI / 4) % twoPi) + twoPi) % twoPi;
+        const faceId = Math.floor(rel / (Math.PI / 2)) % 4;
+        buckets[faceId].push({ edgeIndex: i, label, len: edgeNormals[i].len });
+      }
+
+      const selected = [];
+      for (let faceId = 0; faceId < 4; faceId++) {
+        const items = buckets[faceId];
+        if (!items.length) continue;
+        const totals = new Map();
+        for (const item of items) {
+          totals.set(item.label, (totals.get(item.label) || 0) + item.len);
+        }
+        let bestLabel = items[0].label;
+        let bestTotal = -1;
+        for (const [lbl, totalLen] of totals.entries()) {
+          if (totalLen > bestTotal) {
+            bestTotal = totalLen;
+            bestLabel = lbl;
+          }
+        }
+        let primary = null;
+        for (const item of items) {
+          if (item.label === bestLabel && (!primary || item.len > primary.len)) {
+            primary = item;
+          }
+        }
+        if (primary) {
+          selected.push({
+            face: faceId,
+            edgeIndex: primary.edgeIndex,
+            label: primary.label,
+            indices: items.map((it) => it.edgeIndex)
+          });
+        }
+      }
+      return selected;
+    }
+
+    function selectBoundaryLabelsByRun(legs, edgeNormals, adjoiningNames) {
+      // Place ONE accurate label per contiguous distinct adjoining feature run.
+      // Preserves exact 4 labels on 4-feature lots (Drawing3, Pagolingin) AND never drops
+      // a 5th/6th distinct feature on multi-sided lots (e.g. ROAD + RIGHT OF WAY on the same face).
+      const n = Array.isArray(legs) ? legs.length : 0;
+      if (n < 3 || !Array.isArray(edgeNormals) || edgeNormals.length !== n) return [];
+
+      const runs = [];
+      for (let i = 0; i < n; i++) {
+        const label = formatDrawing3BoundaryLabel(adjoiningNames[i]);
+        if (!label) continue;
+        const prev = runs[runs.length - 1];
+        if (prev && prev.label === label && prev.indices[prev.indices.length - 1] === i - 1) {
+          prev.indices.push(i);
+        } else {
+          runs.push({ label, indices: [i] });
+        }
+      }
+      if (
+        runs.length > 1 &&
+        runs[runs.length - 1].indices[runs[runs.length - 1].indices.length - 1] === n - 1 &&
+        runs[0].indices[0] === 0 &&
+        runs[runs.length - 1].label === runs[0].label
+      ) {
+        runs[0].indices = [...runs.pop().indices, ...runs[0].indices];
+      }
+
+      return runs.map((run, idx) => {
+        let primaryEdge = run.indices[0];
+        let maxLen = -1;
+        let totalLen = 0;
+        for (const edgeIdx of run.indices) {
+          const elen = (edgeNormals[edgeIdx] && edgeNormals[edgeIdx].len) || 0;
+          totalLen += elen;
+          if (elen > maxLen) {
+            maxLen = elen;
+            primaryEdge = edgeIdx;
+          }
+        }
+        return {
+          face: idx,
+          edgeIndex: primaryEdge,
+          label: run.label,
+          indices: run.indices,
+          totalLen
+        };
+      });
+    }
+
+    function isWaterwayFeature(label) {
+      const s = String(label || "").trim().toUpperCase();
+      if (!s) return false;
+      return /\b(?:RIVER|CREEK|BROOK|ESTERO|CANAL|STREAM|SAPA|ILOG|WATERWAY|LAKE|LAGUNA|BAY|SEA)\b/.test(s);
+    }
+
+    function isRoadFeature(label) {
+      const s = String(label || "").trim().toUpperCase();
+      if (!s) return false;
+      // Rivers, creeks, canals, and adjoining parcel lots ("LOT 12540-C-9 ROAD ...") are NOT open road corridors.
+      if (isWaterwayFeature(s)) return false;
+      if (/^LOT\s+[A-Z0-9-]+/.test(s)) return false;
+      return /\b(?:ROAD|STREET|ALLEY|HIGHWAY|LANE|AVENUE|RIGHT\s+OF\s+WAY|R\.?O\.?W\.?)\b/.test(s);
+    }
+
+    function parseRoadWidthMeters(label, defaultWidth) {
+      const s = String(label || "");
+      const m = s.match(
+        /(?:\b(\d{1,2}(?:\.\d{1,2})?)\s*(?:M\.?|METERS?|METRES?|MTS?\.?)\s*WIDE\b|\bWIDE\s*[:=]?\s*(\d{1,2}(?:\.\d{1,2})?)\s*(?:M\.?|METERS?|METRES?|MTS?\.?)\b|\b(?:R\.?O\.?W\.?|RIGHT\s+OF\s+WAY)\s*[:=]?\s*\(?\s*(\d{1,2}(?:\.\d{1,2})?)\s*(?:M\.?|METERS?|METRES?|MTS?\.?)\b)/i
+      );
+      if (!m) return defaultWidth;
+      const val = Number(m[1] || m[2] || m[3]);
+      if (!Number.isFinite(val) || val <= 0) return defaultWidth;
+      return Math.max(1.5, Math.min(30.0, val));
+    }
+
+    function splitGluedWaterwayAndRoad(adjText) {
+      const s = String(adjText || "").replace(/\s+/g, " ").replace(/^[\s,;.]+|[\s,;.]+$/g, "");
+      if (!s) return { primary: "", overflow: "" };
+      const tailRe = /^(.+?\b(?:RIVER|CREEK|BROOK|ESTERO|CANAL|STREAM|SAPA|ILOG|LAKE|LAGUNA|BAY|SEA))\s*[.,;\/&-]*\s+((?:(?:BARANGAY|PROVINCIAL|NATIONAL|MUNICIPAL|CITY|ACCESS|SERVICE|SUBDIVISION|EXISTING|PROPOSED)\s+)?(?:ROAD|STREET|ALLEY|HIGHWAY|LANE|AVENUE|RIGHT\s+OF\s+WAY|R\.?O\.?W\.?)(?:\s+LOT\s+[A-Z0-9-]+)?(?:\s*\([^)]*\))?)\s*[.,;]*$/i;
+      const m1 = s.match(tailRe);
+      if (m1) {
+        return {
+          primary: m1[1].replace(/^[\s,;.]+|[\s,;.]+$/g, ""),
+          overflow: m1[2].replace(/^[\s,;.]+|[\s,;.]+$/g, "")
+        };
+      }
+      const headRe = /^((?:(?:BARANGAY|PROVINCIAL|NATIONAL|MUNICIPAL|CITY|ACCESS|SERVICE|SUBDIVISION|EXISTING|PROPOSED)\s+)?(?:ROAD|STREET|ALLEY|HIGHWAY|LANE|AVENUE|RIGHT\s+OF\s+WAY|R\.?O\.?W\.?)(?:\s+LOT\s+[A-Z0-9-]+)?)\s*[.,;\/&-]*\s+([A-Z][A-Z0-9 .'-]*\b(?:RIVER|CREEK|BROOK|ESTERO|CANAL|STREAM|SAPA|ILOG|LAKE|LAGUNA|BAY|SEA))\s*[.,;]*$/i;
+      const m2 = s.match(headRe);
+      if (m2) {
+        return {
+          primary: m2[1].replace(/^[\s,;.]+|[\s,;.]+$/g, ""),
+          overflow: m2[2].replace(/^[\s,;.]+|[\s,;.]+$/g, "")
+        };
+      }
+      return { primary: s, overflow: "" };
     }
 
     function splitAdjoiningLabelLines(label, edgeLen = 0, height = 0) {
@@ -6472,7 +7358,15 @@
       );
       const adjoiningNames = normalizeAdjoiningNames(legAdjoining);
       const perimeter = legs.reduce((sum, leg) => sum + leg.dist, 0);
-      const dividerLength = Math.max(0.8, Math.min(4.4, perimeter * 0.055));
+      const _xsSpan = polygonPts.map((p) => p.x);
+      const _ysSpan = polygonPts.map((p) => p.y);
+      const lotSpan = Math.hypot(
+        Math.max(..._xsSpan) - Math.min(..._xsSpan),
+        Math.max(..._ysSpan) - Math.min(..._ysSpan)
+      ) || 10;
+      const dividerLength = geLmb
+        ? Math.max(1.2, Math.min(lotSpan * 0.35, 22.0 * geScale))
+        : Math.max(1.5, Math.min(lotSpan * 0.22, perimeter * 0.045));
       const adjacentSegments = [];
       const roadSegments = [];
       const roadSegmentOwners = new Map();
@@ -6556,82 +7450,6 @@
           : fallback;
       }
 
-      const winding = Math.sign(computeSignedArea(polygonPts)) || 1;
-      for (let i = 0; i < legs.length; i++) {
-        const previousIndex = (i - 1 + legs.length) % legs.length;
-        const previousName = (adjoiningNames[previousIndex] || "").trim().toUpperCase();
-        const currentName = (adjoiningNames[i] || "").trim().toUpperCase();
-        if (
-          !previousName || !currentName ||
-          previousName === UNSTATED_ADJOINING_LABEL ||
-          currentName === UNSTATED_ADJOINING_LABEL ||
-          previousName === currentName
-        ) continue;
-
-        const point = vertices[i];
-        const previousEdge = edgeNormals[previousIndex];
-        const currentEdge = edgeNormals[i];
-        const dirPrev = {
-          x: previousEdge.dx / previousEdge.len,
-          y: previousEdge.dy / previousEdge.len
-        };
-        const dirCurr = {
-          x: -currentEdge.dx / currentEdge.len,
-          y: -currentEdge.dy / currentEdge.len
-        };
-        const dirBisector = normalizedDirection(
-          previousEdge.nx + currentEdge.nx,
-          previousEdge.ny + currentEdge.ny,
-          { x: currentEdge.nx, y: currentEdge.ny }
-        );
-        const straightDot =
-          dirPrev.x * currentEdge.dx / currentEdge.len +
-          dirPrev.y * currentEdge.dy / currentEdge.len;
-        const cross =
-          previousEdge.dx * currentEdge.dy -
-          previousEdge.dy * currentEdge.dx;
-        const previousIsRoad = isRoadFeature(previousName);
-        const currentIsRoad = isRoadFeature(currentName);
-        // Only draw adjacent lot divider lines at true outward (convex) corners — never along straight-line midpoints or inward (concave/reflex) corners.
-        if (straightDot > 0.90 || cross * winding <= 0) continue;
-
-        let directions;
-        if (previousIsRoad && !currentIsRoad) {
-          directions = [dirPrev, dirBisector];
-        } else if (currentIsRoad && !previousIsRoad) {
-          directions = [dirCurr, dirBisector];
-        } else {
-          directions = [dirPrev, dirCurr, dirBisector];
-        }
-
-        let clearDirection = directions.find((direction) =>
-          rayClearOfPolygon(point, direction, dividerLength, i, previousIndex)
-        );
-        if (!clearDirection) {
-          for (const factor of [0.6, 0.35]) {
-            if (rayClearOfPolygon(
-              point,
-              dirBisector,
-              dividerLength * factor,
-              i,
-              previousIndex
-            )) {
-              clearDirection = { ...dirBisector, lengthFactor: factor };
-              break;
-            }
-          }
-        }
-        if (!clearDirection) continue;
-        const segmentLength = dividerLength * (clearDirection.lengthFactor || 1);
-        adjacentSegments.push([
-          point,
-          {
-            x: point.x + clearDirection.x * segmentLength,
-            y: point.y + clearDirection.y * segmentLength
-          }
-        ]);
-      }
-
       function intersectInfiniteLines(a, b, c, d) {
         const abx = b.x - a.x;
         const aby = b.y - a.y;
@@ -6643,57 +7461,108 @@
         return { x: a.x + abx * t, y: a.y + aby * t };
       }
 
-      const roadWidth = Math.max(5, 8.5 * geScale);
-      for (const run of runs) {
-        if (!isRoadFeature(run.label)) continue;
+      // 1. Build flush mitered road corridors FIRST (auto-parsed stated widths or 5.00 m default)
+      const roadWidth = geLmb ? Math.max(3.0, Math.min(12.0, 25.0 * geScale)) : Math.max(5, 8.5 * geScale);
+      const roadWidthByEdge = new Map();
+      const contiguousRoadRuns = [];
+      for (let i = 0; i < legs.length; i++) {
+        const lbl = (adjoiningNames[i] || "").trim().toUpperCase();
+        if (!isRoadFeature(lbl)) continue;
+        const edgeRoadW = typeof parseRoadWidthMeters === "function" ? parseRoadWidthMeters(lbl, roadWidth) : roadWidth;
+        roadWidthByEdge.set(i, edgeRoadW);
+        const prevRun = contiguousRoadRuns[contiguousRoadRuns.length - 1];
+        if (prevRun && prevRun.indices[prevRun.indices.length - 1] === i - 1) {
+          const pe = edgeNormals[i - 1];
+          const ce = edgeNormals[i];
+          const dot = (pe.dx / pe.len) * (ce.dx / ce.len) + (pe.dy / pe.len) * (ce.dy / ce.len);
+          if (dot >= 0.50 && Math.abs(prevRun.width - edgeRoadW) < 0.05) {
+            prevRun.indices.push(i);
+            continue;
+          }
+        }
+        contiguousRoadRuns.push({ label: lbl, width: edgeRoadW, indices: [i] });
+      }
+      if (
+        contiguousRoadRuns.length > 1 &&
+        contiguousRoadRuns[contiguousRoadRuns.length - 1].indices.slice(-1)[0] === legs.length - 1 &&
+        contiguousRoadRuns[0].indices[0] === 0
+      ) {
+        const lastRun = contiguousRoadRuns[contiguousRoadRuns.length - 1];
+        const firstRun = contiguousRoadRuns[0];
+        const pe = edgeNormals[legs.length - 1];
+        const ce = edgeNormals[0];
+        const dot = (pe.dx / pe.len) * (ce.dx / ce.len) + (pe.dy / pe.len) * (ce.dy / ce.len);
+        if (dot >= 0.50 && Math.abs(lastRun.width - firstRun.width) < 0.05) {
+          firstRun.indices = [
+            ...contiguousRoadRuns.pop().indices,
+            ...firstRun.indices
+          ];
+        }
+      }
+
+      for (const run of contiguousRoadRuns) {
+        const runW = run.width || roadWidth;
         const offsetSegments = run.indices.map((index) => {
           const edge = edgeNormals[index];
           const start = vertices[index];
           const end = vertices[(index + 1) % legs.length];
           return {
             index,
-            start: { x: start.x + edge.nx * roadWidth, y: start.y + edge.ny * roadWidth },
-            end: { x: end.x + edge.nx * roadWidth, y: end.y + edge.ny * roadWidth }
+            start: { x: start.x + edge.nx * runW, y: start.y + edge.ny * runW },
+            end: { x: end.x + edge.nx * runW, y: end.y + edge.ny * runW }
           };
         });
 
+        // Miter interior bends cleanly
         for (let k = 0; k < offsetSegments.length - 1; k++) {
           const first = offsetSegments[k];
           const second = offsetSegments[k + 1];
           if ((first.index + 1) % legs.length !== second.index) continue;
-          const miter = intersectInfiniteLines(
-            first.start,
-            first.end,
-            second.start,
-            second.end
-          );
+          const miter = intersectInfiniteLines(first.start, first.end, second.start, second.end);
           const sharedCorner = vertices[second.index];
-          if (miter && Math.hypot(miter.x - sharedCorner.x, miter.y - sharedCorner.y) <= roadWidth * 3) {
+          if (miter && Math.hypot(miter.x - sharedCorner.x, miter.y - sharedCorner.y) <= runW * 3) {
             first.end = miter;
             second.start = miter;
           }
         }
 
+        // Only extend a far road curb past an end corner when the parcel actually turns away
+        // from the road (straightDot < 0.70). On a shallow bend into a neighboring lot, stop
+        // the far curb cleanly at the corner so it never floats under the neighboring lot.
         const first = offsetSegments[0];
         const last = offsetSegments[offsetSegments.length - 1];
         if (first) {
           const edge = edgeNormals[first.index];
-          const extendedStart = {
-            x: first.start.x - edge.dx / edge.len * dividerLength,
-            y: first.start.y - edge.dy / edge.len * dividerLength
-          };
-          if (segmentClearOfPolygon([extendedStart, first.start])) {
-            first.start = extendedStart;
+          const beforeIdx = (first.index - 1 + legs.length) % legs.length;
+          const beforeEdge = edgeNormals[beforeIdx];
+          const startDot = beforeEdge
+            ? (beforeEdge.dx / beforeEdge.len) * (edge.dx / edge.len) + (beforeEdge.dy / beforeEdge.len) * (edge.dy / edge.len)
+            : 0;
+          if (startDot < 0.70) {
+            const extendedStart = {
+              x: first.start.x - (edge.dx / edge.len) * dividerLength,
+              y: first.start.y - (edge.dy / edge.len) * dividerLength
+            };
+            if (segmentClearOfPolygon([extendedStart, first.start])) {
+              first.start = extendedStart;
+            }
           }
         }
         if (last) {
           const edge = edgeNormals[last.index];
-          const extendedEnd = {
-            x: last.end.x + edge.dx / edge.len * dividerLength,
-            y: last.end.y + edge.dy / edge.len * dividerLength
-          };
-          if (segmentClearOfPolygon([last.end, extendedEnd])) {
-            last.end = extendedEnd;
+          const afterIdx = (last.index + 1) % legs.length;
+          const afterEdge = edgeNormals[afterIdx];
+          const endDot = afterEdge
+            ? (edge.dx / edge.len) * (afterEdge.dx / afterEdge.len) + (edge.dy / edge.len) * (afterEdge.dy / afterEdge.len)
+            : 0;
+          if (endDot < 0.70) {
+            const extendedEnd = {
+              x: last.end.x + (edge.dx / edge.len) * dividerLength,
+              y: last.end.y + (edge.dy / edge.len) * dividerLength
+            };
+            if (segmentClearOfPolygon([last.end, extendedEnd])) {
+              last.end = extendedEnd;
+            }
           }
         }
 
@@ -6708,6 +7577,112 @@
           roadSegments.push(segment);
           roadSegmentOwners.set(segment, run);
         }
+      }
+
+      // 2. Build corner divider stubs:
+      //    - Skip vertices where the same adjoining feature continues on both edges
+      //    - Road & waterway corners NEVER fall back to dirBisector across the road/river
+      //    - If a road/waterway meets a nearly collinear neighboring edge (straightDot >= 0.70), skip the stub
+      const stubClearOfLines = (startPt, endPt) => {
+        for (const existing of [...adjacentSegments, ...roadSegments]) {
+          if (segmentsIntersect(startPt, endPt, existing[0], existing[1])) return false;
+        }
+        return true;
+      };
+
+      const winding = Math.sign(computeSignedArea(polygonPts)) || 1;
+      for (let i = 0; i < legs.length; i++) {
+        const previousIndex = (i - 1 + legs.length) % legs.length;
+        const previousName = (adjoiningNames[previousIndex] || "").trim().toUpperCase();
+        const currentName = (adjoiningNames[i] || "").trim().toUpperCase();
+        const hasPrev = Boolean(previousName && previousName !== UNSTATED_ADJOINING_LABEL);
+        const hasCurr = Boolean(currentName && currentName !== UNSTATED_ADJOINING_LABEL);
+        if (!hasPrev && !hasCurr) continue;
+        if (hasPrev && hasCurr && previousName === currentName) continue;
+
+        const point = vertices[i];
+        const previousEdge = edgeNormals[previousIndex];
+        const currentEdge = edgeNormals[i];
+        const dirPrev = { x: previousEdge.dx / previousEdge.len, y: previousEdge.dy / previousEdge.len };
+        const dirCurr = { x: -currentEdge.dx / currentEdge.len, y: -currentEdge.dy / currentEdge.len };
+        const dirBisector = normalizedDirection(
+          previousEdge.nx + currentEdge.nx,
+          previousEdge.ny + currentEdge.ny,
+          { x: currentEdge.nx, y: currentEdge.ny }
+        );
+        const straightDot =
+          (dirPrev.x * currentEdge.dx) / currentEdge.len +
+          (dirPrev.y * currentEdge.dy) / currentEdge.len;
+        const cross = previousEdge.dx * currentEdge.dy - previousEdge.dy * currentEdge.dx;
+        const isConvexCorner = cross * winding > 1e-6;
+        const isNearlyStraight = straightDot > 0.92;
+        const previousIsRoad = hasPrev && isRoadFeature(previousName);
+        const currentIsRoad = hasCurr && isRoadFeature(currentName);
+        const previousIsWater = hasPrev && isWaterwayFeature(previousName);
+        const currentIsWater = hasCurr && isWaterwayFeature(currentName);
+        const isOpenCorridorJunction =
+          (previousIsRoad !== currentIsRoad) || (previousIsWater !== currentIsWater);
+
+        if (isOpenCorridorJunction && straightDot >= 0.70) continue;
+
+        let directions;
+        if (previousIsRoad && !currentIsRoad) {
+          directions = [dirPrev];
+        } else if (currentIsRoad && !previousIsRoad) {
+          directions = [dirCurr];
+        } else if (previousIsWater && !currentIsWater) {
+          directions = [dirPrev];
+        } else if (currentIsWater && !previousIsWater) {
+          directions = [dirCurr];
+        } else if ((previousIsRoad && currentIsRoad) || (previousIsWater && currentIsWater)) {
+          directions = [dirBisector];
+        } else if (!isConvexCorner || isNearlyStraight) {
+          directions = [dirBisector];
+        } else {
+          directions = [dirPrev, dirCurr, dirBisector];
+        }
+
+        let clearDirection = null;
+        for (const direction of directions) {
+          for (const factor of isOpenCorridorJunction ? [1, 0.7, 0.45] : [1]) {
+            const endPt = {
+              x: point.x + direction.x * dividerLength * factor,
+              y: point.y + direction.y * dividerLength * factor
+            };
+            if (
+              rayClearOfPolygon(point, direction, dividerLength * factor, i, previousIndex) &&
+              stubClearOfLines(point, endPt)
+            ) {
+              clearDirection = { ...direction, lengthFactor: factor };
+              break;
+            }
+          }
+          if (clearDirection) break;
+        }
+        if (!clearDirection && !isOpenCorridorJunction) {
+          for (const factor of [0.65, 0.45]) {
+            const endPt = {
+              x: point.x + dirBisector.x * dividerLength * factor,
+              y: point.y + dirBisector.y * dividerLength * factor
+            };
+            if (
+              rayClearOfPolygon(point, dirBisector, dividerLength * factor, i, previousIndex) &&
+              stubClearOfLines(point, endPt)
+            ) {
+              clearDirection = { ...dirBisector, lengthFactor: factor };
+              break;
+            }
+          }
+        }
+        if (!clearDirection) continue;
+        const segmentLength = dividerLength * (clearDirection.lengthFactor || 1);
+        adjacentSegments.push([
+          point,
+          {
+            x: point.x + clearDirection.x * segmentLength,
+            y: point.y + clearDirection.y * segmentLength
+          }
+        ]);
       }
 
       function labelHitsPolygon(lbl, poly, pad = 1.15) {
@@ -6795,9 +7770,10 @@
         const minOut = lbl.isRoadAdjoining
           ? Math.max(halfBand + 0.35 * geScale, cornerR + 0.4 * geScale)
           : Math.max(halfBand + cornerR + 0.45 * geScale, lbl.height * 1.25);
+        const edgeRoadW = roadWidthByEdge.get(lbl.edgeIndex) || roadWidth;
         const maxOut = lbl.isRoadAdjoining
-          ? Math.max(roadWidth - halfBand - 0.25 * geScale, minOut + 0.35 * geScale)
-          : Math.max(lbl.height * 8.0 + offset * 2.0, 18 * geScale);
+          ? Math.max(edgeRoadW - halfBand - 0.25 * geScale, minOut + 0.35 * geScale)
+          : Math.max(lbl.height * 14.0 + offset * 2.0, 32 * geScale);
         const out = Math.max(minOut, Math.min(maxOut, relX * nx + relY * ny));
         lbl.x = lbl.anchorX + tx * along + nx * out;
         lbl.y = lbl.anchorY + ty * along + ny * out;
@@ -6936,6 +7912,9 @@
         const minEdgeLen = edgeNormals.reduce((m, e) => Math.min(m, e.len), Infinity);
         const ptScaleCap = minEdgeLen < 4.5 * geScale ? 0.82 : 1.0;
 
+        // 1. Place corner numbers tightly around each vertex without colliding with lot edges or stubs
+        const allAdjLines = [...adjacentSegments, ...roadSegments];
+        const pointList = [];
         for (let i = 0; i < legs.length; i++) {
           const p1 = vertices[i];
           const prevEdge = edgeNormals[(i - 1 + legs.length) % legs.length];
@@ -6953,181 +7932,248 @@
 
           const ptText = String(i + 1);
           const ptHeight = geLmb
-            ? Math.max(0.75 * geScale, 1.45 * geScale * ptScaleCap * Math.min(1, scaleFactor * 1.05))
+            ? Math.max(0.75 * geScale, 1.55 * geScale * ptScaleCap)
             : Math.max(0.15, Number((h * 0.85).toFixed(2)));
           const ptDist = Math.max(
-            cornerR + ptHeight * 1.25,
-            geLmb ? 2.45 * geScale : Math.max(0.55, offset * 0.35)
+            cornerR + ptHeight * 1.15,
+            geLmb ? 2.25 * geScale : Math.max(0.55, offset * 0.35)
           );
-          let ptLabelX = p1.x + bx * ptDist;
-          let ptLabelY = p1.y + by * ptDist;
-
-          const pointProbe = {
-            x: ptLabelX,
-            y: ptLabelY,
-            height: ptHeight,
-            angle: 0,
-            text: ptText
-          };
-          if (labelHitsPolygon(pointProbe, polygonPts, 1.12)) {
-            ptLabelX = p1.x - bx * ptDist;
-            ptLabelY = p1.y - by * ptDist;
+          const baseRad = Math.atan2(by, bx);
+          let chosenPt = null;
+          for (const degOff of [0, 35, -35, 70, -70, 110, -110, 180]) {
+            const r = baseRad + (degOff * Math.PI) / 180;
+            const cx = p1.x + Math.cos(r) * ptDist;
+            const cy = p1.y + Math.sin(r) * ptDist;
+            const probe = { x: cx, y: cy, height: ptHeight, angle: 0, text: ptText };
+            if (
+              !labelHitsPolygon(probe, polygonPts, 1.08) &&
+              !allAdjLines.some((seg) => labelHitsSegment(probe, seg)) &&
+              !pointList.some((other) => Boolean(obbOverlapInfo(probe, other, 1.1)))
+            ) {
+              chosenPt = { x: cx, y: cy };
+              break;
+            }
           }
-
-          list.push({
-            x: ptLabelX,
-            y: ptLabelY,
+          if (!chosenPt) {
+            chosenPt = { x: p1.x + bx * ptDist, y: p1.y + by * ptDist };
+          }
+          const ptObj = {
+            x: chosenPt.x,
+            y: chosenPt.y,
             height: ptHeight,
             angle: 0,
             text: ptText,
             isPoint: true,
             isInside: false,
-            colorCode: "3"
-          });
+            isFixed: true,
+            colorCode: "1"
+          };
+          pointList.push(ptObj);
+          list.push(ptObj);
         }
 
-        const textHeightRatio = parsePositiveNumber(document.getElementById("textHeight").value, 0.9) / 0.9;
+        // 2. Place accurate SINGLE-LINE boundary labels (one per contiguous adjoining feature run, zero overlaps)
+        const boundaryRuns = selectBoundaryLabelsByRun(legs, edgeNormals, adjoiningNames);
         const adjHeight = geLmb
-          ? Math.max(0.75 * geScale, 2.5 * geScale * textHeightRatio * scaleFactor)
-          : Math.max(0.3, Number((h * 1.35).toFixed(2)));
-        for (const run of runs) {
-          const adjText = cleanCadText(run.label, "ADJOINING_LOT");
-          const isRoad = isRoadFeature(run.label);
+          ? 2.0 * geScale
+          : Math.max(0.32, Number((h * 1.1).toFixed(2)));
+        const placedAdjLabels = [];
+        const existingNonAdjLabels = list.filter((item) => item && !item.isAdjoining);
 
-          // Prefer explicitly stated edges over borrowed ones, then longest edges first.
-          const candidateEdgeIndices = [...run.indices].sort((leftIdx, rightIdx) => {
-            const leftStated = Boolean(legAdjoining[leftIdx] && legAdjoining[leftIdx] !== UNSTATED_ADJOINING_LABEL);
-            const rightStated = Boolean(legAdjoining[rightIdx] && legAdjoining[rightIdx] !== UNSTATED_ADJOINING_LABEL);
-            if (leftStated !== rightStated) return Number(rightStated) - Number(leftStated);
-            return edgeNormals[rightIdx].len - edgeNormals[leftIdx].len;
-          });
+        const hitsAnyObstacle = (probe, isRoadLbl, ownRunIndices) => {
+          if (labelHitsPolygon(probe, polygonPts, 1.14)) return true;
+          if (cornerCircles.some((c) => labelHitsCornerCircle(probe, c))) return true;
+          if (pointList.some((pt) => Boolean(obbOverlapInfo(probe, pt, 1.24)))) return true;
+          if (existingNonAdjLabels.some((other) => Boolean(obbOverlapInfo(probe, other, 1.24)))) return true;
+          const relevantLines = [
+            ...adjacentSegments,
+            ...roadSegments.filter((seg) => {
+              const owner = roadSegmentOwners.get(seg);
+              return !(isRoadLbl && owner && ownRunIndices && owner.indices.some((idx) => ownRunIndices.includes(idx)));
+            })
+          ];
+          if (relevantLines.some((seg) => labelHitsSegment(probe, seg))) return true;
+          if (placedAdjLabels.some((other) => Boolean(obbOverlapInfo(probe, other, 1.34)))) return true;
+          return false;
+        };
 
-          let chosenPlacement = null;
-          let chosenLines = [adjText];
-          for (const edgeIdx of candidateEdgeIndices) {
-            const edgeA = vertices[edgeIdx];
-            const edgeB = vertices[edgeIdx + 1];
-            const edge = edgeNormals[edgeIdx];
-            const midX = (edgeA.x + edgeB.x) / 2;
-            const midY = (edgeA.y + edgeB.y) / 2;
-            const tx = edge.dx / edge.len;
-            const ty = edge.dy / edge.len;
-            const outNx = edge.nx;
-            const outNy = edge.ny;
-            const angle = readableParallelAngleDeg(edge.dx, edge.dy);
-            const textLines = isRoad
-              ? [adjText]
-              : splitAdjoiningLabelLines(adjText, edge.len, adjHeight);
-            const widestLine = textLines.reduce((w, l) => (l.length > w.length ? l : w), "");
+        const computeOverlapPenalty = (probe, isRoadLbl, ownRunIndices) => {
+          let pen = 0;
+          if (labelHitsPolygon(probe, polygonPts, 1.12)) pen += 5000;
+          if (cornerCircles.some((c) => labelHitsCornerCircle(probe, c))) pen += 2000;
+          for (const pt of pointList) {
+            const ov = obbOverlapInfo(probe, pt, 1.22);
+            if (ov) pen += 1200 + (ov.overlap || 1) * 50;
+          }
+          for (const other of existingNonAdjLabels) {
+            const ov = obbOverlapInfo(probe, other, 1.22);
+            if (ov) pen += 1200 + (ov.overlap || 1) * 50;
+          }
+          const relevantLines = [
+            ...adjacentSegments,
+            ...roadSegments.filter((seg) => {
+              const owner = roadSegmentOwners.get(seg);
+              return !(isRoadLbl && owner && ownRunIndices && owner.indices.some((idx) => ownRunIndices.includes(idx)));
+            })
+          ];
+          for (const seg of relevantLines) {
+            if (labelHitsSegment(probe, seg)) pen += 400;
+          }
+          for (const other of placedAdjLabels) {
+            const ov = obbOverlapInfo(probe, other, 1.34);
+            if (ov) pen += 2500 + (ov.overlap || 1) * 100;
+          }
+          return pen;
+        };
 
-            let baseFittedHeight = Math.max(
-              Math.min(adjHeight, Math.max(0.65 * geScale, adjHeight * 0.42)),
-              Math.min(
-                adjHeight,
-                (edge.len * 0.96) / Math.max(widestLine.length * 0.88, 1)
-              )
-            );
-            if (isRoad) {
-              baseFittedHeight = Math.min(
-                baseFittedHeight,
-                (roadWidth / 2 - 0.35 * geScale) / 0.85
-              );
+        // Place ROAD labels first so they claim their exact corridor centerlines, then place lot/waterway labels around them
+        const orderedRuns = [...boundaryRuns].sort((a, b) => {
+          const aRoad = isRoadFeature(a.label) ? 0 : 1;
+          const bRoad = isRoadFeature(b.label) ? 0 : 1;
+          if (aRoad !== bRoad) return aRoad - bRoad;
+          return (b.totalLen || 0) - (a.totalLen || 0);
+        });
+
+        for (const side of orderedRuns) {
+          const adjText = formatDrawing3BoundaryLabel(cleanCadText(side.label, ""));
+          if (!adjText) continue;
+          const isRoad = isRoadFeature(adjText);
+          const edgeIdx = side.edgeIndex;
+          const edgeA = vertices[edgeIdx];
+          const edgeB = vertices[(edgeIdx + 1) % legs.length];
+          const edge = edgeNormals[edgeIdx];
+          if (!edge) continue;
+
+          // If consecutive edges in this run are nearly collinear (dot >= 0.94), center along the full collinear span
+          let spanStart = edgeA;
+          let spanEnd = edgeB;
+          let spanLen = edge.len;
+          if (side.indices.length > 1) {
+            const firstIdx = side.indices[0];
+            const lastIdx = side.indices[side.indices.length - 1];
+            const firstE = edgeNormals[firstIdx];
+            const lastE = edgeNormals[lastIdx];
+            const dotSpan = firstE && lastE
+              ? (firstE.dx / firstE.len) * (lastE.dx / lastE.len) + (firstE.dy / firstE.len) * (lastE.dy / lastE.len)
+              : 0;
+            if (dotSpan >= 0.94) {
+              spanStart = vertices[firstIdx];
+              spanEnd = vertices[(lastIdx + 1) % legs.length];
+              spanLen = Math.hypot(spanEnd.x - spanStart.x, spanEnd.y - spanStart.y) || edge.len;
             }
-            const halfBlockH = ((textLines.length - 1) * baseFittedHeight * 1.45 + baseFittedHeight) * 0.72;
-            const snugOutDistance = isRoad
-              ? roadWidth / 2
-              : Math.max(halfBlockH + cornerR + 0.85 * geScale, baseFittedHeight * 1.95) + clearanceBoost;
-
-            // Never flip outNx/outNy inward: search along the true outward side & edge tangent for a clean fit.
-            const outMultipliers = isRoad ? [1.0, 0.9, 1.1] : [1.0, 1.3, 1.65, 2.05];
-            for (const hScale of [1.0, 0.88, 0.76, 0.65]) {
-              const tryHeight = Math.max(Math.min(0.25, 0.55 * geScale), baseFittedHeight * hScale);
-              const tryHalfH = ((textLines.length - 1) * tryHeight * 1.45 + tryHeight) * 0.72;
-              for (const outMult of outMultipliers) {
-                const tryOut = isRoad
-                  ? Math.max(tryHalfH + 0.3 * geScale, Math.min(roadWidth - tryHalfH - 0.25 * geScale, snugOutDistance * outMult))
-                  : Math.max(tryHalfH + cornerR + 0.7 * geScale, snugOutDistance * outMult);
-                for (const slide of [0, 0.1, -0.1, 0.2, -0.2, 0.3, -0.3]) {
-                  const px = midX + tx * (edge.len * slide) + outNx * tryOut;
-                  const py = midY + ty * (edge.len * slide) + outNy * tryOut;
-                  const probe = { x: px, y: py, height: tryHeight, angle, text: adjText, textLines };
-                  if (
-                    !labelHitsPolygon(probe, polygonPts, 1.12) &&
-                    !cornerCircles.some((circle) => labelHitsCornerCircle(probe, circle))
-                  ) {
-                    chosenPlacement = {
-                      x: px,
-                      y: py,
-                      height: tryHeight,
-                      angle,
-                      anchorX: midX,
-                      anchorY: midY,
-                      outNx,
-                      outNy,
-                      edgeIndex: edgeIdx
-                    };
-                    chosenLines = textLines;
-                    break;
-                  }
-                }
-                if (chosenPlacement) break;
-              }
-              if (chosenPlacement) break;
-            }
-            if (chosenPlacement) break;
           }
 
-          if (!chosenPlacement) {
-            const fallbackIdx = candidateEdgeIndices[0];
-            const fallbackA = vertices[fallbackIdx];
-            const fallbackB = vertices[fallbackIdx + 1];
-            const fallbackEdge = edgeNormals[fallbackIdx];
-            const midX = (fallbackA.x + fallbackB.x) / 2;
-            const midY = (fallbackA.y + fallbackB.y) / 2;
-            chosenLines = isRoad
-              ? [adjText]
-              : splitAdjoiningLabelLines(adjText, fallbackEdge.len, adjHeight);
-            const widest = chosenLines.reduce((w, l) => (l.length > w.length ? l : w), "");
-            const fallbackHeight = Math.max(
-              Math.min(adjHeight, Math.max(0.65 * geScale, adjHeight * 0.42)),
-              Math.min(adjHeight, (fallbackEdge.len * 0.96) / Math.max(widest.length * 0.88, 1))
-            );
-            const fallbackHalfH = ((chosenLines.length - 1) * fallbackHeight * 1.45 + fallbackHeight) * 0.72;
-            const fallbackOut = isRoad
-              ? roadWidth / 2
-              : Math.max(fallbackHalfH + cornerR + 0.85 * geScale, fallbackHeight * 1.95) + clearanceBoost;
-            chosenPlacement = {
-              x: midX + fallbackEdge.nx * fallbackOut,
-              y: midY + fallbackEdge.ny * fallbackOut,
-              height: fallbackHeight,
-              angle: readableParallelAngleDeg(fallbackEdge.dx, fallbackEdge.dy),
-              anchorX: midX,
-              anchorY: midY,
-              outNx: fallbackEdge.nx,
-              outNy: fallbackEdge.ny,
-              edgeIndex: fallbackIdx
-            };
-          }
+          const midX = (spanStart.x + spanEnd.x) / 2;
+          const midY = (spanStart.y + spanEnd.y) / 2;
+          const tx = edge.dx / edge.len;
+          const ty = edge.dy / edge.len;
+          const angle = readableParallelAngleDeg(edge.dx, edge.dy);
+          const edgeRoadW = (typeof roadWidthByEdge !== "undefined" && roadWidthByEdge.get(edgeIdx)) || roadWidth;
 
-          list.push({
-            x: chosenPlacement.x,
-            y: chosenPlacement.y,
-            height: chosenPlacement.height,
-            angle: chosenPlacement.angle,
+          // Strictly SINGLE-LINE adjoining labels (never 2+ lines)
+          const singleLine = [adjText];
+          const baseLabelH = isRoad
+            ? Math.max(0.25, Math.min(adjHeight, edgeRoadW * 0.36))
+            : adjHeight;
+          const baseOut = isRoad
+            ? edgeRoadW / 2
+            : (geLmb ? dividerLength + baseLabelH * 0.95 : Math.max(baseLabelH * 11.0, offset * 1.8));
+
+          const makeProbe = (lh, distOut, tangOff) => ({
+            x: midX + tx * tangOff + edge.nx * distOut,
+            y: midY + ty * tangOff + edge.ny * distOut,
+            height: lh,
+            angle,
             text: adjText,
-            textLines: chosenLines,
+            textLines: singleLine,
             isPoint: false,
             isInside: false,
-            colorCode: "2",
+            isFixed: true,
+            colorCode: "3",
             isAdjoining: true,
             isRoadAdjoining: isRoad,
-            anchorX: chosenPlacement.anchorX,
-            anchorY: chosenPlacement.anchorY,
-            outNx: chosenPlacement.outNx,
-            outNy: chosenPlacement.outNy,
-            edgeIndex: chosenPlacement.edgeIndex,
-            runIndices: run.indices
+            anchorX: midX,
+            anchorY: midY,
+            outNx: edge.nx,
+            outNy: edge.ny,
+            tangTx: tx,
+            tangTy: ty,
+            tangOff,
+            outDist: distOut,
+            edgeLen: spanLen,
+            edgeIndex: edgeIdx,
+            runIndices: side.indices
           });
+
+          let bestClear = null;
+          let bestClearCost = Infinity;
+          let leastBad = null;
+          let leastBadPen = Infinity;
+
+          const heightScales = isRoad ? [1.0, 0.85, 0.72] : [1.0, 0.88, 0.78];
+          const tangMults = isRoad
+            ? [0, 0.8, -0.8, 1.8, -1.8, 3.0, -3.0]
+            : [0, 1.5, -1.5, 3.0, -3.0, 5.0, -5.0, 7.5, -7.5];
+          const maxSteps = isRoad ? 10 : 36;
+
+          for (const hScale of heightScales) {
+            const lh = Math.max(0.22, Number((baseLabelH * hScale).toFixed(3)));
+            const outSteps = isRoad
+              ? [0, 0.15, -0.15, 1.2, 2.2, 3.4, 4.8, 6.2, 7.8, 9.5]
+              : Array.from({ length: maxSteps + 1 }, (_, s) => s);
+
+            for (const step of outSteps) {
+              const distOut = isRoad
+                ? (step <= 0.2 ? baseOut + edgeRoadW * step : baseOut + lh * 0.95 * step)
+                : baseOut + lh * 0.78 * step;
+
+              for (const tm of tangMults) {
+                const tangOff = lh * tm;
+                const probe = makeProbe(lh, distOut, tangOff);
+                if (!hitsAnyObstacle(probe, isRoad, side.indices)) {
+                  const cost = Math.abs(step) * 1.0 + Math.abs(tm) * 0.35 + (1.0 - hScale) * 10.0;
+                  if (cost < bestClearCost) {
+                    bestClearCost = cost;
+                    bestClear = probe;
+                  }
+                  break;
+                } else {
+                  const pen = computeOverlapPenalty(probe, isRoad, side.indices) + Math.abs(step) * 2.0 + Math.abs(tm) * 0.5;
+                  if (pen < leastBadPen) {
+                    leastBadPen = pen;
+                    leastBad = probe;
+                  }
+                }
+              }
+              if (bestClear && bestClearCost <= 3.5) break;
+            }
+            if (bestClear) break;
+          }
+
+          const finalLbl = bestClear || leastBad || makeProbe(baseLabelH, baseOut, 0);
+          placedAdjLabels.push(finalLbl);
+          list.push(finalLbl);
+        }
+
+        // 3. Final safety pass: resolve any remaining label-vs-label overlap (preserving tangOff)
+        for (let pass = 0; pass < 40; pass++) {
+          let movedAny = false;
+          for (let i = 0; i < placedAdjLabels.length; i++) {
+            for (let j = i + 1; j < placedAdjLabels.length; j++) {
+              const a = placedAdjLabels[i];
+              const b = placedAdjLabels[j];
+              const ov = obbOverlapInfo(a, b, 1.32);
+              if (!ov) continue;
+              const mover = (a.isRoadAdjoining && !b.isRoadAdjoining)
+                ? b
+                : ((!a.isRoadAdjoining && b.isRoadAdjoining) ? a : (b.edgeLen <= a.edgeLen ? b : a));
+              mover.outDist += Math.max((ov.overlap || 0) + mover.height * 0.65, mover.height * 1.05);
+              mover.x = mover.anchorX + (mover.tangTx || 0) * (mover.tangOff || 0) + mover.outNx * mover.outDist;
+              mover.y = mover.anchorY + (mover.tangTy || 0) * (mover.tangOff || 0) + mover.outNy * mover.outDist;
+              movedAny = true;
+            }
+          }
+          if (!movedAny) break;
         }
 
         if (showLegAnnotations) {
@@ -7589,7 +8635,7 @@
         if (geLmb) {
           const geLayers = [
             ["LOT", "5", "Continuous"],
-            ["ADJ-LOT", "8", "HIDDEN"],
+            ["ADJ-LOT", "3", "CONTINUOUS"],
             ["LotCorner", "1", "Continuous"],
             ["Mons", "2", "Continuous"],
             ["$LOTNO", "3", "Continuous"],
@@ -7989,7 +9035,7 @@
       const dxfLayers = geLmb
         ? [
             ["LOT", "5", "CONTINUOUS"],
-            ["ADJ-LOT", "8", "HIDDEN"],
+            ["ADJ-LOT", "3", "CONTINUOUS"],
             ["LotCorner", "1", "CONTINUOUS"],
             ["Mons", "2", "CONTINUOUS"],
             ["$LOTNO", "3", "CONTINUOUS"],
